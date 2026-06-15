@@ -274,7 +274,7 @@ app.secret_key = os.getenv(
 app.config["WTF_CSRF_ENABLED"] = True
 
 # Expect a DATABASE_URL for Supabase/PostgreSQL. Fail early if missing.
-db_url = os.getenv("DATABASE_URL")
+db_url = os.getenv("POSTGRES_URL")
 if not db_url:
     # Don't fail import in serverless environments (Vercel). Use a local
     # SQLite fallback for development / simple deployments. This is NOT
