@@ -1,28 +1,6 @@
 Flight Booking System
 =====================
 
-Minimal Flask-based flight & hotel booking demo.
-
-Getting started
----------------
-
-- Create and activate a virtual environment (recommended):
-
-```bash
-python -m venv .venv
-source .venv/Scripts/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-- Copy `.env.example` -> `.env` and fill in secrets (do NOT commit `.env`).
- - Copy `.env.example` -> `.env` and fill in secrets (do NOT commit `.env`).
-
-- Run locally:
-
-```bash
-Flight Booking System
-=====================
-
 A small, friendly Flask app for searching and booking flights and hotels.
 
 Quick start (Windows PowerShell)
@@ -69,11 +47,12 @@ pip install -r dev-requirements.txt
 
 - Run `flake8` and `black` before opening PRs.
 
-Git and deployment notes
-------------------------
+Notes
+-----
 
 - `.gitignore` already ignores `.env` and `.venv`. Do not commit secrets.
 - If you use migrations, add the `migrations/` directory to the repo when ready.
+- If you deploy to a platform that requires a `Procfile`, add one with your startup command.
 
 Troubleshooting
 ---------------
@@ -86,12 +65,3 @@ License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
 
-Notes about this repository
----------------------------
-
-- `Procfile` has been removed (not required for Vercel). If you deploy to a platform that uses a Procfile (like Heroku), add one back or use the platform's recommended startup configuration.
-- Test and tooling files have been removed from the production tree (for a minimal production bundle). CI still runs `flake8` and will run tests if they exist in the repo.
-- The repository ignores local secret files: add values to `.env` locally and do not commit them. 
-
-To enable CI/CD on GitHub (lint + optional tests), ensure your repository has the workflows in `.github/workflows/` and configure any required secrets for deployments in your chosen platform.
-# SkyWay

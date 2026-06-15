@@ -1,7 +1,21 @@
-from wtforms.validators import DataRequired, Email, Length, Optional, NumberRange
+from wtforms.validators import (
+    DataRequired,
+    Email,
+    Length,
+    Optional,
+    NumberRange,
+)
 from wtforms import IntegerField, StringField, DateField
 from flask_wtf import FlaskForm
-from flask import Flask, render_template, request, redirect, url_for, flash, session
+from flask import (
+    Flask,
+    render_template,
+    request,
+    redirect,
+    url_for,
+    flash,
+    session,
+)
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from datetime import datetime
@@ -30,12 +44,17 @@ class AmadeusClient:
         self.api_key = os.getenv("AMADEUS_API_KEY", "YOUR_API_KEY")
         self.api_secret = os.getenv("AMADEUS_API_SECRET", "YOUR_API_SECRET")
 
-        self.token_url = "https://test.api.amadeus.com/v1/security/oauth2/token"
-        self.flight_offers_search_url = "https://test.api.amadeus.com/v2/shopping/flight-offers"
+        self.token_url = (
+            "https://test.api.amadeus.com/v1/security/oauth2/token"
+        )
+        self.flight_offers_search_url = (
+            "https://test.api.amadeus.com/v2/shopping/flight-offers"
+        )
 
         if not self.api_key or not self.api_secret:
             raise AmadeusClientError(
-                "Missing AMADEUS_API_KEY / AMADEUS_API_SECRET")
+                "Missing AMADEUS_API_KEY / AMADEUS_API_SECRET"
+            )
 
         self._access_token = None
         self._expires_at = 0
@@ -53,16 +72,21 @@ class AmadeusClient:
         resp = requests.post(self.token_url, data=payload, timeout=20)
         if resp.status_code >= 400:
             logging.error(
-                f"Amadeus: token request failed ({resp.status_code}): {resp.text}")
+                "Amadeus: token request failed (%s): %s",
+                resp.status_code,
+                resp.text,
+            )
             raise AmadeusClientError(
-                f"Token request failed ({resp.status_code}): {resp.text}")
+                "Token request failed (%s): %s" % (resp.status_code, resp.text)
+            )
 
         data = resp.json()
         self._access_token = data.get("access_token")
         self._expires_at = time.time() + int(data.get("expires_in", 1800))
         expires_in = data.get("expires_in")
         logging.info(
-            f"Amadeus: access token obtained, expires_in={expires_in}")
+            "Amadeus: access token obtained, expires_in=%s", expires_in
+        )
         return self._access_token
 
     def search_flight_offers(
@@ -78,7 +102,7 @@ class AmadeusClient:
         token = self._get_access_token()
         headers = {
             "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
         }
 
         # CONSTRUCT THE CORRECT JSON BODY
@@ -91,11 +115,12 @@ class AmadeusClient:
                     "destinationLocationCode": destination.upper(),
                     "departureDateTimeRange": {
                         "date": departure_date  # Format: YYYY-MM-DD
-                    }
+                    },
                 }
             ],
             "travelers": [
-                {"id": str(i + 1), "travelerType": "ADULT"} for i in range(adults)
+                {"id": str(i + 1), "travelerType": "ADULT"}
+                for i in range(adults)
             ],
             "sources": ["GDS"],
             "searchCriteria": {
@@ -107,31 +132,45 @@ class AmadeusClient:
                             "originDestinationIds": ["1"],
                         }
                     ]
-                }
-            }
+                },
+            },
         }
 
-        resp = requests.post(self.flight_offers_search_url,
-                             headers=headers, json=body, timeout=30)
+        resp = requests.post(
+            self.flight_offers_search_url,
+            headers=headers,
+            json=body,
+            timeout=30,
+        )
 
         if resp.status_code >= 400:
+            logging.error(
+                "Amadeus: flight search failed (%s): %s",
+                resp.status_code,
+                resp.text,
+            )
             raise AmadeusClientError(
-                f"Flight search failed ({resp.status_code}): {resp.text}")
+                "Flight search failed (%s): %s" % (resp.status_code, resp.text)
+            )
 
         data = resp.json()
         offers = data.get("data", [])
         # Debug logging to confirm payload and parsing
-        print(f"[Amadeus] offers returned: {len(offers)}")
+        logging.info("Amadeus: offers returned: %d", len(offers))
         if offers:
             first = offers[0]
             price_total = first.get("price", {}).get("total")
             iata = None
             try:
-                iata = first["itineraries"][0]["segments"][0]["departure"]["iataCode"]
+                iata = first["itineraries"][0]["segments"][0]["departure"][
+                    "iataCode"
+                ]
             except Exception:
                 pass
-            print(f"[Amadeus] first offer price.total={price_total}")
-            print(f"[Amadeus] dep.iataCode={iata}")
+                logging.info(
+                    "Amadeus: first offer price.total=%s", price_total
+                )
+                logging.info("Amadeus: dep.iataCode=%s", iata)
         return offers
 
 
@@ -154,9 +193,11 @@ def map_offers_to_ui_fields(offers, passengers: int):
 
             # Parse ISO timestamps (handling different Python version formats)
             dep_dt = datetime.fromisoformat(
-                dep_time_str.replace("Z", "+00:00")).replace(tzinfo=None)
+                dep_time_str.replace("Z", "+00:00")
+            ).replace(tzinfo=None)
             arr_dt = datetime.fromisoformat(
-                arr_time_str.replace("Z", "+00:00")).replace(tzinfo=None)
+                arr_time_str.replace("Z", "+00:00")
+            ).replace(tzinfo=None)
 
             # Price processing
             price_block = offer.get("price", {})
@@ -172,7 +213,9 @@ def map_offers_to_ui_fields(offers, passengers: int):
 
             # Create a simple object for the UI to consume
             cabin_str = (
-                offer["travelerPricings"][0]["fareDetailsBySegment"][0]["cabin"]
+                offer["travelerPricings"][0]["fareDetailsBySegment"][0][
+                    "cabin"
+                ]
             ).capitalize()
             mapped.append(
                 type(
@@ -189,8 +232,10 @@ def map_offers_to_ui_fields(offers, passengers: int):
                         "departure_time": dep_dt,
                         "arrival_time": arr_dt,
                         "price": per_pax,
-                        # No reliable seat-availability field is mapped from Amadeus here.
-                        # Showing a hard-coded number is misleading, so we omit it.
+                        # No reliable seat-availability field is mapped
+                        # from Amadeus here.
+                        # Showing a hard-coded number is misleading,
+                        # so we omit it.
                         "seats_available": None,
                         "flight_class": cabin_str,
                     },
@@ -207,24 +252,27 @@ def map_offers_to_ui_fields(offers, passengers: int):
 
 
 class BaseBookingForm(FlaskForm):
-    name = StringField('name', validators=[
-                       DataRequired(), Length(min=2, max=200)])
-    email = StringField('email', validators=[
-                        DataRequired(), Email(), Length(max=200)])
-    phone = StringField('phone', validators=[Optional(), Length(max=30)])
-    guests = IntegerField('guests', validators=[
-                          DataRequired(), NumberRange(min=1, max=20)])
+    name = StringField(
+        "name", validators=[DataRequired(), Length(min=2, max=200)]
+    )
+    email = StringField(
+        "email", validators=[DataRequired(), Email(), Length(max=200)]
+    )
+    phone = StringField("phone", validators=[Optional(), Length(max=30)])
+    guests = IntegerField(
+        "guests", validators=[DataRequired(), NumberRange(min=1, max=20)]
+    )
 
 
 class FlightBookingForm(BaseBookingForm):
     passengers = IntegerField(
-        'passengers', validators=[DataRequired(), NumberRange(min=1, max=10)]
+        "passengers", validators=[DataRequired(), NumberRange(min=1, max=10)]
     )
 
 
 class HotelBookingForm(BaseBookingForm):
-    check_in = DateField('check_in', validators=[Optional()])
-    check_out = DateField('check_out', validators=[Optional()])
+    check_in = DateField("check_in", validators=[Optional()])
+    check_out = DateField("check_out", validators=[Optional()])
 
 
 app = Flask(__name__)
@@ -233,37 +281,39 @@ app = Flask(__name__)
 load_dotenv()
 
 app.secret_key = os.getenv(
-    'FLASK_SECRET_KEY', 'dev-secret-key-change-in-production')
+    "FLASK_SECRET_KEY", "dev-secret-key-change-in-production"
+)
 
-app.config['WTF_CSRF_ENABLED'] = True
+app.config["WTF_CSRF_ENABLED"] = True
 
 # Expect a DATABASE_URL for Supabase/PostgreSQL. Fail early if missing.
-db_url = os.getenv('DATABASE_URL')
+db_url = os.getenv("DATABASE_URL")
 if not db_url:
     raise RuntimeError(
         "DATABASE_URL is required for Supabase/PostgreSQL. "
         "Set it in your environment (or on your platform as a secret). "
-        "Example: postgres://user:password@db.<project>.supabase.co:5432/postgres"
+        "Example: postgres://user:password@db.<project>.supabase.co:"
+        "/5432/postgres"
     )
 
 # Normalize common URL forms: SQLAlchemy prefers 'postgresql://'
-if db_url.startswith('postgres://'):
-    db_url = db_url.replace('postgres://', 'postgresql://', 1)
+if db_url.startswith("postgres://"):
+    db_url = db_url.replace("postgres://", "postgresql://", 1)
 
 # If connecting to Supabase, ensure SSL is required (Supabase requires TLS).
 try:
     p = urlparse(db_url)
-    if 'supabase.co' in (p.netloc or '') and 'sslmode' not in (p.query or ''):
+    if "supabase.co" in (p.netloc or "") and "sslmode" not in (p.query or ""):
         if p.query:
-            db_url = db_url + '&sslmode=require'
+            db_url = db_url + "&sslmode=require"
         else:
-            db_url = db_url + '?sslmode=require'
+            db_url = db_url + "?sslmode=require"
 except Exception:
     # Fall back to the provided URL if parsing fails.
     pass
 
-app.config['SQLALCHEMY_DATABASE_URI'] = db_url
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config["SQLALCHEMY_DATABASE_URI"] = db_url
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 
 db = SQLAlchemy(app)
@@ -271,6 +321,7 @@ migrate = Migrate(app, db)
 
 
 # ─── MODELS ────────────────────────────────────────────────────────────────────
+
 
 class Flight(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -284,7 +335,7 @@ class Flight(db.Model):
     arrival_time = db.Column(db.DateTime, nullable=False)
     price = db.Column(db.Float, nullable=False)
     seats_available = db.Column(db.Integer, default=100)
-    flight_class = db.Column(db.String(20), default='Economy')
+    flight_class = db.Column(db.String(20), default="Economy")
 
 
 class Hotel(db.Model):
@@ -305,15 +356,27 @@ class Booking(db.Model):
     reference = db.Column(db.String(10), unique=True, nullable=False)
     booking_type = db.Column(db.String(20), nullable=False)
 
-    flight_id = db.Column(db.Integer, db.ForeignKey(
-        'flight.id', ondelete='RESTRICT'), nullable=True)
-    hotel_id = db.Column(db.Integer, db.ForeignKey(
-        'hotel.id', ondelete='RESTRICT'), nullable=True)
+    flight_id = db.Column(
+        db.Integer,
+        db.ForeignKey("flight.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    hotel_id = db.Column(
+        db.Integer,
+        db.ForeignKey("hotel.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
 
-    flight = db.relationship('Flight', backref=db.backref(
-        'bookings', lazy=True), foreign_keys=[flight_id])
-    hotel = db.relationship('Hotel', backref=db.backref(
-        'bookings', lazy=True), foreign_keys=[hotel_id])
+    flight = db.relationship(
+        "Flight",
+        backref=db.backref("bookings", lazy=True),
+        foreign_keys=[flight_id],
+    )
+    hotel = db.relationship(
+        "Hotel",
+        backref=db.backref("bookings", lazy=True),
+        foreign_keys=[hotel_id],
+    )
 
     guest_name = db.Column(db.String(200), nullable=False)
     guest_email = db.Column(db.String(200), nullable=False)
@@ -322,61 +385,68 @@ class Booking(db.Model):
     check_in = db.Column(db.Date)
     check_out = db.Column(db.Date)
     total_price = db.Column(db.Float, nullable=False)
-    status = db.Column(db.String(20), default='confirmed')
+    status = db.Column(db.String(20), default="confirmed")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     __table_args__ = (
         db.CheckConstraint(
-            "booking_type IN ('flight','hotel')", name='ck_booking_type'),
+            "booking_type IN ('flight','hotel')", name="ck_booking_type"
+        ),
         db.CheckConstraint(
             (
                 "(flight_id IS NOT NULL AND hotel_id IS NULL) OR "
                 "(flight_id IS NULL AND hotel_id IS NOT NULL)"
             ),
-            name='ck_booking_one_source'),
+            name="ck_booking_one_source",
+        ),
     )
 
 
 # ─── HELPERS ───────────────────────────────────────────────────────────────────
 
+
 def gen_ref():
-    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
+    return "".join(random.choices(string.ascii_uppercase + string.digits, k=8))
 
 
 def serialize_ui_flight(f):
     """Convert a UIFlight object to a JSON-serializable dict for session storage."""
     return {
-        'id': f.id,
-        'flight_number': f.flight_number,
-        'airline': f.airline,
-        'origin': f.origin,
-        'destination': f.destination,
-        'origin_city': f.origin_city,
-        'destination_city': f.destination_city,
-        'departure_time': f.departure_time.isoformat(),
-        'arrival_time': f.arrival_time.isoformat(),
-        'price': f.price,
-        'seats_available': f.seats_available,
-        'flight_class': f.flight_class,
+        "id": f.id,
+        "flight_number": f.flight_number,
+        "airline": f.airline,
+        "origin": f.origin,
+        "destination": f.destination,
+        "origin_city": f.origin_city,
+        "destination_city": f.destination_city,
+        "departure_time": f.departure_time.isoformat(),
+        "arrival_time": f.arrival_time.isoformat(),
+        "price": f.price,
+        "seats_available": f.seats_available,
+        "flight_class": f.flight_class,
     }
 
 
 def deserialize_ui_flight(d):
     """Reconstruct a UIFlight-like object from a session dict."""
-    return type('UIFlight', (), {
-        'id': d['id'],
-        'flight_number': d['flight_number'],
-        'airline': d['airline'],
-        'origin': d['origin'],
-        'destination': d['destination'],
-        'origin_city': d['origin_city'],
-        'destination_city': d['destination_city'],
-        'departure_time': datetime.fromisoformat(d['departure_time']),
-        'arrival_time': datetime.fromisoformat(d['arrival_time']),
-        'price': d['price'],
-        'seats_available': d['seats_available'],
-        'flight_class': d['flight_class'],
-    })
+    return type(
+        "UIFlight",
+        (),
+        {
+            "id": d["id"],
+            "flight_number": d["flight_number"],
+            "airline": d["airline"],
+            "origin": d["origin"],
+            "destination": d["destination"],
+            "origin_city": d["origin_city"],
+            "destination_city": d["destination_city"],
+            "departure_time": datetime.fromisoformat(d["departure_time"]),
+            "arrival_time": datetime.fromisoformat(d["arrival_time"]),
+            "price": d["price"],
+            "seats_available": d["seats_available"],
+            "flight_class": d["flight_class"],
+        },
+    )
 
 
 # -- Database utilities -----------------------------------------------------
@@ -389,33 +459,35 @@ def ensure_tables_exist():
 
         inspector = _inspect(db.engine)
         existing = set(inspector.get_table_names())
-        required = {'flight', 'hotel', 'booking'}
+        required = {"flight", "hotel", "booking"}
         missing = required - existing
         if missing:
             app.logger.info(
-                'Missing tables detected: %s. Creating tables...', missing)
+                "Missing tables detected: %s. Creating tables...", missing
+            )
             db.create_all()
-            app.logger.info('Database tables created.')
+            app.logger.info("Database tables created.")
             return True
-        app.logger.info('All required tables exist.')
+        app.logger.info("All required tables exist.")
         return False
     except Exception:
-        app.logger.exception('Error while ensuring tables exist')
+        app.logger.exception("Error while ensuring tables exist")
         raise
 
 
-@app.route('/admin/ensure_tables')
+@app.route("/admin/ensure_tables")
 def admin_ensure_tables():
     try:
         created = ensure_tables_exist()
         if created:
-            return 'Created missing tables', 200
-        return 'All tables present', 200
+            return "Created missing tables", 200
+        return "All tables present", 200
     except Exception as e:
-        return f'Error ensuring tables: {e}', 500
+        return f"Error ensuring tables: {e}", 500
 
 
-if hasattr(app, 'before_first_request'):
+if hasattr(app, "before_first_request"):
+
     @app.before_first_request
     def _ensure_tables_before_first_request():
         try:
@@ -424,6 +496,7 @@ if hasattr(app, 'before_first_request'):
             # If table creation fails, allow the app to continue so UI can still
             # serve read-only flows (e.g., Amadeus search cached in session).
             pass
+
 else:
     # Some Flask distributions (or future versions) may not expose
     # `before_first_request`. In that case the startup block in
@@ -433,31 +506,32 @@ else:
 
 # ─── ROUTES ─────────────────────────────────────────────────────────────────────
 
-@app.route('/')
+
+@app.route("/")
 def index():
-    return render_template('index.html')
+    return render_template("index.html")
 
 
-@app.route('/flights')
+@app.route("/flights")
 def flights():
-    return render_template('index.html')
+    return render_template("index.html")
 
 
-@app.route('/flights/search')
+@app.route("/flights/search")
 def flight_search():
-    origin = request.args.get('origin', '').upper()
-    destination = request.args.get('destination', '').upper()
-    dep_date = request.args.get('date', '')
-    passengers = int(request.args.get('passengers', 1))
-    cabin = (request.args.get('cabin', 'ECONOMY') or 'ECONOMY').upper()
+    origin = request.args.get("origin", "").upper()
+    destination = request.args.get("destination", "").upper()
+    dep_date = request.args.get("date", "")
+    passengers = int(request.args.get("passengers", 1))
+    cabin = (request.args.get("cabin", "ECONOMY") or "ECONOMY").upper()
 
-    api_status = 'Not connected'
+    api_status = "Not connected"
     flights = []
 
     if origin and destination and dep_date:
         try:
             client = AmadeusClient()
-            api_status = 'Connected'
+            api_status = "Connected"
 
             offers = client.search_flight_offers(
                 origin=origin,
@@ -465,7 +539,7 @@ def flight_search():
                 departure_date=dep_date,
                 adults=passengers,
                 cabin=cabin,
-                currency=os.getenv('AMADEUS_CURRENCY', 'PHP'),
+                currency=os.getenv("AMADEUS_CURRENCY", "PHP"),
                 max_results=200,
             )
 
@@ -473,9 +547,10 @@ def flight_search():
             flights = map_offers_to_ui_fields(offers, passengers=passengers)
 
             # ── Cache flights in session so flight_book can retrieve them ──
-            session['amadeus_flights'] = [
-                serialize_ui_flight(f) for f in flights]
-            session['amadeus_passengers'] = passengers
+            session["amadeus_flights"] = [
+                serialize_ui_flight(f) for f in flights
+            ]
+            session["amadeus_passengers"] = passengers
 
         except AmadeusClientError as e:
             api_status = f"Amadeus error: {str(e)[:120]}"
@@ -486,7 +561,7 @@ def flight_search():
         flights = []
 
     return render_template(
-        'flight_results.html',
+        "flight_results.html",
         flights=flights,
         origin=origin,
         destination=destination,
@@ -497,10 +572,11 @@ def flight_search():
     )
 
 
-@app.route('/flights/book/<int:flight_id>', methods=['GET', 'POST'])
+@app.route("/flights/book/<int:flight_id>", methods=["GET", "POST"])
 def flight_book(flight_id):
-    passengers = int(request.args.get('passengers',
-                     session.get('amadeus_passengers', 1)))
+    passengers = int(
+        request.args.get("passengers", session.get("amadeus_passengers", 1))
+    )
 
     # Distinguish Amadeus in-memory results from DB-backed flights.
     # Amadeus UI flights use ids starting at 10000 (see map_offers_to_ui_fields).
@@ -510,11 +586,11 @@ def flight_book(flight_id):
     if flight_id >= 10000:
         # Directly use the session cache for Amadeus results and avoid
         # any DB queries which may fail if migrations haven't been run.
-        cached = session.get('amadeus_flights', [])
-        match = next((f for f in cached if f['id'] == flight_id), None)
+        cached = session.get("amadeus_flights", [])
+        match = next((f for f in cached if f["id"] == flight_id), None)
         if match is None:
-            flash('Flight not found. Please search again.', 'error')
-            return redirect(url_for('flights'))
+            flash("Flight not found. Please search again.", "error")
+            return redirect(url_for("flights"))
         flight = deserialize_ui_flight(match)
         is_amadeus = True
     else:
@@ -527,29 +603,30 @@ def flight_book(flight_id):
             except Exception:
                 pass
             logging.exception(
-                'DB lookup failed, falling back to session cache: %s', e)
-            cached = session.get('amadeus_flights', [])
-            match = next((f for f in cached if f['id'] == flight_id), None)
+                "DB lookup failed, falling back to session cache: %s", e
+            )
+            cached = session.get("amadeus_flights", [])
+            match = next((f for f in cached if f["id"] == flight_id), None)
             if match:
                 flight = deserialize_ui_flight(match)
                 is_amadeus = True
             else:
-                flash('Flight not found. Please search again.', 'error')
-                return redirect(url_for('flights'))
+                flash("Flight not found. Please search again.", "error")
+                return redirect(url_for("flights"))
 
     form = FlightBookingForm()
 
-    if request.method == 'POST':
-        passengers = int(request.form.get('passengers', passengers))
-        name = request.form.get('name', '').strip()
-        email = request.form.get('email', '').strip().lower()
-        phone = request.form.get('phone', '').strip()
+    if request.method == "POST":
+        passengers = int(request.form.get("passengers", passengers))
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        phone = request.form.get("phone", "").strip()
 
         if not name or not email:
-            flash('Please fill in all required fields.', 'error')
+            flash("Please fill in all required fields.", "error")
             return (
                 render_template(
-                    'flight_book.html',
+                    "flight_book.html",
                     flight=flight,
                     passengers=passengers,
                     form=form,
@@ -572,18 +649,21 @@ def flight_book(flight_id):
                         arrival_time=flight.arrival_time,
                         price=flight.price,
                         seats_available=max(100, passengers),
-                        flight_class=flight.flight_class or 'Economy',
+                        flight_class=flight.flight_class or "Economy",
                     )
                     db.session.add(db_flight)
                     db.session.flush()  # get db_flight.id
 
                     ref = gen_ref()
-                    while Booking.query.filter_by(reference=ref).first() is not None:
+                    while (
+                        Booking.query.filter_by(reference=ref).first()
+                        is not None
+                    ):
                         ref = gen_ref()
 
                     booking = Booking(
                         reference=ref,
-                        booking_type='flight',
+                        booking_type="flight",
                         flight_id=db_flight.id,
                         hotel_id=None,
                         guest_name=name,
@@ -591,16 +671,19 @@ def flight_book(flight_id):
                         guest_phone=phone,
                         passengers=passengers,
                         total_price=flight.price * passengers,
-                        status='confirmed',
+                        status="confirmed",
                     )
                     db.session.add(booking)
 
-                return redirect(url_for('booking_confirm', ref=ref))
+                return redirect(url_for("booking_confirm", ref=ref))
             except Exception:
-                flash('Unable to complete booking right now. Please try again.', 'error')
+                flash(
+                    "Unable to complete booking right now. Please try again.",
+                    "error",
+                )
                 return (
                     render_template(
-                        'flight_book.html',
+                        "flight_book.html",
                         flight=flight,
                         passengers=passengers,
                         form=form,
@@ -614,7 +697,7 @@ def flight_book(flight_id):
                     db.session.refresh(flight)
                     if flight.seats_available < passengers:
                         return render_template(
-                            'flight_results.html',
+                            "flight_results.html",
                             flights=[flight],
                             origin=flight.origin,
                             destination=flight.destination,
@@ -623,12 +706,15 @@ def flight_book(flight_id):
                         )
 
                     ref = gen_ref()
-                    while Booking.query.filter_by(reference=ref).first() is not None:
+                    while (
+                        Booking.query.filter_by(reference=ref).first()
+                        is not None
+                    ):
                         ref = gen_ref()
 
                     booking = Booking(
                         reference=ref,
-                        booking_type='flight',
+                        booking_type="flight",
                         flight_id=flight_id,
                         hotel_id=None,
                         guest_name=name,
@@ -636,17 +722,20 @@ def flight_book(flight_id):
                         guest_phone=phone,
                         passengers=passengers,
                         total_price=flight.price * passengers,
-                        status='confirmed',
+                        status="confirmed",
                     )
                     flight.seats_available -= passengers
                     db.session.add(booking)
 
-                return redirect(url_for('booking_confirm', ref=ref))
+                return redirect(url_for("booking_confirm", ref=ref))
             except Exception:
-                flash('Unable to complete booking right now. Please try again.', 'error')
+                flash(
+                    "Unable to complete booking right now. Please try again.",
+                    "error",
+                )
                 return (
                     render_template(
-                        'flight_book.html',
+                        "flight_book.html",
                         flight=flight,
                         passengers=passengers,
                         form=form,
@@ -655,7 +744,7 @@ def flight_book(flight_id):
                 )
 
     return render_template(
-        'flight_book.html',
+        "flight_book.html",
         flight=flight,
         passengers=passengers,
         form=form,
@@ -664,69 +753,86 @@ def flight_book(flight_id):
 
 # ── HOTELS ───────────────────────────────────────────────────────────────────
 
-@app.route('/hotels')
+
+@app.route("/hotels")
 def hotels():
-    return render_template('index.html')
+    return render_template("index.html")
 
 
-@app.route('/hotels/search')
+@app.route("/hotels/search")
 def hotel_search():
-    city = request.args.get('city', '')
-    check_in = request.args.get('check_in', '')
-    check_out = request.args.get('check_out', '')
-    guests = int(request.args.get('guests', 1))
+    city = request.args.get("city", "")
+    check_in = request.args.get("check_in", "")
+    check_out = request.args.get("check_out", "")
+    guests = int(request.args.get("guests", 1))
 
     query = Hotel.query
     if city:
-        query = query.filter(Hotel.city.ilike(f'%{city}%'))
+        query = query.filter(Hotel.city.ilike(f"%{city}%"))
 
     nights = 1
     if check_in and check_out:
         try:
-            ci = datetime.strptime(check_in, '%Y-%m-%d').date()
-            co = datetime.strptime(check_out, '%Y-%m-%d').date()
+            ci = datetime.strptime(check_in, "%Y-%m-%d").date()
+            co = datetime.strptime(check_out, "%Y-%m-%d").date()
             nights = max(1, (co - ci).days)
         except ValueError:
             pass
 
     results = query.all()
 
-    return render_template('hotel_results.html', hotels=results,
-                           city=city, check_in=check_in, check_out=check_out,
-                           guests=guests, nights=nights)
+    return render_template(
+        "hotel_results.html",
+        hotels=results,
+        city=city,
+        check_in=check_in,
+        check_out=check_out,
+        guests=guests,
+        nights=nights,
+    )
 
 
-@app.route('/hotels/book/<int:hotel_id>', methods=['GET', 'POST'])
+@app.route("/hotels/book/<int:hotel_id>", methods=["GET", "POST"])
 def hotel_book(hotel_id):
     hotel = Hotel.query.get_or_404(hotel_id)
-    check_in = request.args.get('check_in', '')
-    check_out = request.args.get('check_out', '')
-    guests = int(request.args.get('guests', 1))
+    check_in = request.args.get("check_in", "")
+    check_out = request.args.get("check_out", "")
+    guests = int(request.args.get("guests", 1))
 
     nights = 1
     if check_in and check_out:
         try:
-            ci = datetime.strptime(check_in, '%Y-%m-%d')
-            co = datetime.strptime(check_out, '%Y-%m-%d')
+            ci = datetime.strptime(check_in, "%Y-%m-%d")
+            co = datetime.strptime(check_out, "%Y-%m-%d")
             nights = max(1, (co - ci).days)
         except Exception:
             pass
 
     form = HotelBookingForm()
 
-    if request.method == 'POST':
+    if request.method == "POST":
         if not form.validate_on_submit():
             flash(
-                'Invalid booking details. Please check the form and try again.', 'error')
-            return render_template(
-                'hotel_book.html', hotel=hotel, check_in=check_in, check_out=check_out,
-                guests=guests, nights=nights, form=form
-            ), 400
+                "Invalid booking details. Please check the form and try again.",
+                "error",
+            )
+            return (
+                render_template(
+                    "hotel_book.html",
+                    hotel=hotel,
+                    check_in=check_in,
+                    check_out=check_out,
+                    guests=guests,
+                    nights=nights,
+                    form=form,
+                ),
+                400,
+            )
 
         guests_int = int(form.guests.data)
         guest_name = form.name.data.strip()
         guest_email = form.email.data.strip().lower()
-        guest_phone = (form.phone.data or '').strip()
+        guest_phone = (form.phone.data or "").strip()
         ci = form.check_in.data
         co = form.check_out.data
         nights_actual = nights
@@ -738,18 +844,24 @@ def hotel_book(hotel_id):
                 db.session.refresh(hotel)
                 if hotel.rooms_available < max(1, guests_int):
                     return render_template(
-                        'hotel_results.html', hotels=[hotel],
-                        city=hotel.city, check_in=check_in, check_out=check_out,
-                        guests=guests_int, nights=nights
+                        "hotel_results.html",
+                        hotels=[hotel],
+                        city=hotel.city,
+                        check_in=check_in,
+                        check_out=check_out,
+                        guests=guests_int,
+                        nights=nights,
                     )
 
                 ref = gen_ref()
-                while Booking.query.filter_by(reference=ref).first() is not None:
+                while (
+                    Booking.query.filter_by(reference=ref).first() is not None
+                ):
                     ref = gen_ref()
 
                 booking = Booking(
                     reference=ref,
-                    booking_type='hotel',
+                    booking_type="hotel",
                     flight_id=None,
                     hotel_id=hotel_id,
                     guest_name=guest_name,
@@ -759,58 +871,82 @@ def hotel_book(hotel_id):
                     check_in=ci,
                     check_out=co,
                     total_price=hotel.price_per_night * nights_actual,
-                    status='confirmed',
+                    status="confirmed",
                 )
                 hotel.rooms_available -= max(1, guests_int)
                 db.session.add(booking)
 
-            return redirect(url_for('booking_confirm', ref=ref))
+            return redirect(url_for("booking_confirm", ref=ref))
         except Exception:
-            flash('Unable to complete booking right now. Please try again.', 'error')
-            return render_template(
-                'hotel_book.html', hotel=hotel, check_in=check_in, check_out=check_out,
-                guests=guests, nights=nights, form=form
-            ), 500
+            flash(
+                "Unable to complete booking right now. Please try again.",
+                "error",
+            )
+            return (
+                render_template(
+                    "hotel_book.html",
+                    hotel=hotel,
+                    check_in=check_in,
+                    check_out=check_out,
+                    guests=guests,
+                    nights=nights,
+                    form=form,
+                ),
+                500,
+            )
 
-    return render_template('hotel_book.html', hotel=hotel,
-                           check_in=check_in, check_out=check_out,
-                           guests=guests, nights=nights, form=form)
+    return render_template(
+        "hotel_book.html",
+        hotel=hotel,
+        check_in=check_in,
+        check_out=check_out,
+        guests=guests,
+        nights=nights,
+        form=form,
+    )
 
 
 # ── BOOKING ──────────────────────────────────────────────────────────────────
 
-@app.route('/booking/confirm/<ref>')
+
+@app.route("/booking/confirm/<ref>")
 def booking_confirm(ref):
     booking = Booking.query.filter_by(reference=ref).first_or_404()
-    item = booking.flight if booking.booking_type == 'flight' else booking.hotel
-    return render_template('booking_confirm.html', booking=booking, item=item)
+    item = (
+        booking.flight if booking.booking_type == "flight" else booking.hotel
+    )
+    return render_template("booking_confirm.html", booking=booking, item=item)
 
 
-@app.route('/booking/lookup', methods=['GET', 'POST'])
+@app.route("/booking/lookup", methods=["GET", "POST"])
 def booking_lookup():
     booking = None
     item = None
-    if request.method == 'POST':
-        ref = request.form.get('reference', '').upper()
+    if request.method == "POST":
+        ref = request.form.get("reference", "").upper()
         booking = Booking.query.filter_by(reference=ref).first()
         if booking:
-            item = booking.flight if booking.booking_type == 'flight' else booking.hotel
-    return render_template('booking_lookup.html', booking=booking, item=item)
+            item = (
+                booking.flight
+                if booking.booking_type == "flight"
+                else booking.hotel
+            )
+    return render_template("booking_lookup.html", booking=booking, item=item)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     # Dev-only entrypoint. In production, use Gunicorn (or your platform's WSGI server).
     # Kept for local usage (python app.py).
     from os import getenv
 
-    host = '0.0.0.0'
-    port = int(getenv('PORT', '5000'))
+    host = "0.0.0.0"
+    port = int(getenv("PORT", "5000"))
 
     with app.app_context():
         try:
             ensure_tables_exist()
         except Exception:
-            app.logger.exception('ensure_tables_exist() failed at startup')
+            app.logger.exception("ensure_tables_exist() failed at startup")
 
     # Running Flask dev server locally is fine; for production, use Gunicorn.
     app.run(host=host, port=port, debug=False)
