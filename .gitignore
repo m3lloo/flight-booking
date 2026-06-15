@@ -1,0 +1,21 @@
+.env*
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+instance/
+
+.vscode/
+.DS_Store
+
+# Virtual environment
+.venv/
+
+# Python packaging
+build/
+dist/
+*.egg-info/
+
+# Test and cache
+.pytest_cache/
+.mypy_cache/

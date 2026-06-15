@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}My Booking — SkyWay Travel{% endblock %}
+{% block content %}
+<section class="page-hero small">
+    <div class="page-hero-inner">
+        <p class="section-eyebrow">
+            <i data-lucide="clipboard-list"
+                style="width:13px;height:13px;vertical-align:middle;margin-right:5px;"></i>Manage
+        </p>
+        <h1>Find your booking</h1>
+        <p>Enter your reference number to view your booking details.</p>
+    </div>
+</section>
+
+<section class="section">
+    <div class="section-inner narrow">
+        <div class="card">
+            <form method="post" class="search-form">
+                <div class="form-group">
+                    <label>Booking Reference</label>
+                    <input type="text" name="reference" class="form-input large-input" placeholder="e.g. AB12CD34"
+                        maxlength="8" style="text-transform:uppercase" required />
+                </div>
+                <button type="submit" class="btn-search">Find Booking</button>
+            </form>
+        </div>
+
+        {% if booking and item %}
+        <div class="card confirm-card" style="margin-top:2rem">
+            <div class="confirm-icon {% if booking.status == 'confirmed' %}green{% else %}red{% endif %}">
+                {% if booking.status == 'confirmed' %}
+                <i data-lucide="check" style="width:32px;height:32px;"></i>
+                {% else %}
+                <i data-lucide="x" style="width:32px;height:32px;"></i>
+                {% endif %}
+            </div>
+            <h2>Booking Found</h2>
+            <div class="reference-badge">{{ booking.reference }}</div>
+            <span class="status-badge {{ booking.status }}">{{ booking.status.capitalize() }}</span>
+
+            <div class="summary-divider"></div>
+
+            {% if booking.booking_type == 'flight' %}
+            <div class="confirm-details">
+                <div class="cd-row"><span>Type</span><strong><i data-lucide="plane"
+                            style="width:13px;height:13px;vertical-align:middle;margin-right:4px;"></i>Flight</strong>
+                </div>
+                <div class="cd-row"><span>Flight</span><strong>{{ item.flight_number }} · {{ item.airline }}</strong>
+                </div>
+                <div class="cd-row"><span>Route</span><strong>{{ item.origin }} → {{ item.destination }}</strong></div>
+                <div class="cd-row"><span>Departure</span><strong>{{ item.departure_time.strftime('%d %b %Y, %H:%M')
+                        }}</strong></div>
+                <div class="cd-row"><span>Passengers</span><strong>{{ booking.passengers }}</strong></div>
+            </div>
+            {% else %}
+            <div class="confirm-details">
+                <div class="cd-row"><span>Type</span><strong><i data-lucide="building-2"
+                            style="width:13px;height:13px;vertical-align:middle;margin-right:4px;"></i>Hotel</strong>
+                </div>
+                <div class="cd-row"><span>Hotel</span><strong>{{ item.name }}</strong></div>
+                <div class="cd-row"><span>Location</span><strong>{{ item.city }}, {{ item.country }}</strong></div>
+                {% if booking.check_in %}<div class="cd-row"><span>Check-in</span><strong>{{
+                        booking.check_in.strftime('%d %b %Y') }}</strong></div>{% endif %}
+                {% if booking.check_out %}<div class="cd-row"><span>Check-out</span><strong>{{
+                        booking.check_out.strftime('%d %b %Y') }}</strong></div>{% endif %}
+            </div>
+            {% endif %}
+
+            <div class="summary-divider"></div>
+            <div class="confirm-details">
+                <div class="cd-row"><span>Guest</span><strong>{{ booking.guest_name }}</strong></div>
+                <div class="cd-row"><span>Email</span><strong>{{ booking.guest_email }}</strong></div>
+                <div class="cd-row"><span>Total</span><strong class="price-highlight">₱{{
+                        '{:,.0f}'.format(booking.total_price) }}</strong></div>
+                <div class="cd-row"><span>Booked on</span><strong>{{ booking.created_at.strftime('%d %b %Y') }}</strong>
+                </div>
+            </div>
+        </div>
+        {% elif request.method == 'POST' %}
+        <div class="card empty-state" style="margin-top:2rem">
+            <i data-lucide="search-x"
+                style="width:48px;height:48px;opacity:0.35;margin-bottom:1rem;display:block;margin-left:auto;margin-right:auto;color:var(--gray-400);"></i>
+            <h2>Booking not found</h2>
+            <p>Double-check your reference number and try again.</p>
+        </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Hotel Results — SkyWay Travel{% endblock %}
+{% block content %}
+<section class="page-hero small">
+    <div class="page-hero-inner">
+        <p class="section-eyebrow">
+            <i data-lucide="building-2"
+                style="width:13px;height:13px;vertical-align:middle;margin-right:5px;"></i>Hotels
+        </p>
+        <h1>{{ city or 'All Destinations' }}</h1>
+        <p>{{ hotels|length }} hotel{{ 's' if hotels|length != 1 }} found · {{ nights }} night{{ 's' if nights > 1 }} ·
+            {{ guests }} guest{{ 's' if guests > 1 }}</p>
+    </div>
+</section>
+
+<section class="section">
+    <div class="section-inner">
+        <div class="results-layout">
+
+            <aside class="sidebar">
+                <div class="card">
+                    <h3 class="sidebar-title">
+                        <i data-lucide="sliders-horizontal"
+                            style="width:15px;height:15px;vertical-align:middle;margin-right:6px;"></i>
+                        Refine Search
+                    </h3>
+                    <form action="{{ url_for('hotel_search') }}" method="get">
+                        <div class="form-group">
+                            <label>Destination</label>
+                            <input type="text" name="city" class="form-input" value="{{ city }}" />
+                        </div>
+                        <div class="form-group">
+                            <label>Check-in</label>
+                            <input type="date" name="check_in" class="form-input" value="{{ check_in }}" />
+                        </div>
+                        <div class="form-group">
+                            <label>Check-out</label>
+                            <input type="date" name="check_out" class="form-input" value="{{ check_out }}" />
+                        </div>
+                        <div class="form-group">
+                            <label>Guests</label>
+                            <select name="guests" class="form-input">
+                                {% for i in range(1, 5) %}
+                                <option value="{{ i }}" {% if guests==i %}selected{% endif %}>{{ i }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <button type="submit" class="btn-outline full">
+                            <i data-lucide="refresh-cw"
+                                style="width:14px;height:14px;vertical-align:middle;margin-right:6px;"></i>Update
+                        </button>
+                    </form>
+                </div>
+            </aside>
+
+            <div class="results-list">
+                {% if hotels %}
+                {% for h in hotels %}
+                <div class="result-card hotel-card">
+                    <div class="hotel-img-wrap">
+                        <div class="hotel-img-placeholder">
+                            <i data-lucide="building-2" style="width:48px;height:48px;color:rgba(255,255,255,0.6);"></i>
+                        </div>
+                    </div>
+                    <div class="hotel-info">
+                        <div class="hotel-stars">
+                            {% for _ in range(h.stars) %}<i data-lucide="star"
+                                style="width:13px;height:13px;display:inline-block;color:var(--gold);fill:var(--gold);"></i>{%
+                            endfor %}
+                            {% for _ in range(5 - h.stars) %}<i data-lucide="star"
+                                style="width:13px;height:13px;display:inline-block;color:var(--gray-300);"></i>{% endfor
+                            %}
+                        </div>
+                        <h3>{{ h.name }}</h3>
+                        <p class="hotel-location">
+                            <i data-lucide="map-pin"
+                                style="width:12px;height:12px;vertical-align:middle;margin-right:3px;"></i>{{ h.city }},
+                            {{ h.country }}
+                        </p>
+                        <p class="hotel-desc">{{ h.description }}</p>
+                        <div class="hotel-amenities">
+                            {% if h.amenities %}
+                            {% set clean = h.amenities|replace('[','')|replace(']','')|replace('"','') %}
+                            {% for a in clean.split(',') %}
+                            <span class="amenity-tag">{{ a.strip() }}</span>
+                            {% endfor %}
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="hotel-price-col">
+                        <div class="price-tag">₱{{ '{:,.0f}'.format(h.price_per_night * nights) }}</div>
+                        <div class="price-sub">{{ nights }} night{{ 's' if nights > 1 }} · {{ guests }} guest{{ 's' if
+                            guests > 1 }}</div>
+                        <div class="price-per">₱{{ '{:,.0f}'.format(h.price_per_night) }}/night</div>
+                        <div class="rooms-left">
+                            <i data-lucide="door-open"
+                                style="width:10px;height:10px;vertical-align:middle;margin-right:3px;"></i>{{
+                            h.rooms_available }} rooms left
+                        </div>
+                        <a href="{{ url_for('hotel_book', hotel_id=h.id, check_in=check_in, check_out=check_out, guests=guests) }}"
+                            class="btn-primary">
+                            Reserve <i data-lucide="arrow-right"
+                                style="width:14px;height:14px;vertical-align:middle;margin-left:4px;"></i>
+                        </a>
+                    </div>
+                </div>
+                {% endfor %}
+                {% else %}
+                <div class="empty-state card">
+                    <i data-lucide="building-2"
+                        style="width:48px;height:48px;opacity:0.35;margin-bottom:1rem;display:block;margin-left:auto;margin-right:auto;color:var(--gray-400);"></i>
+                    <h2>No hotels found</h2>
+                    <p>Try searching another city.</p>
+                    <a href="{{ url_for('hotels') }}" class="btn-outline">
+                        <i data-lucide="search"
+                            style="width:14px;height:14px;vertical-align:middle;margin-right:6px;"></i>New Search
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}Flight Results — SkyWay Travel{% endblock %}
+{% block content %}
+
+<section class="page-hero small">
+    <div class="page-hero-inner">
+        <p class="section-eyebrow">
+            <i data-lucide="plane" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;"></i>
+            Flight Results
+        </p>
+        <h1>{{ origin }} → {{ destination or 'All Destinations' }}</h1>
+        <p>
+            {% if flights|length == 0 %}No flights found{% else %}{{ flights|length }} flight{{ 's' if flights|length !=
+            1 }}{% endif %}
+            {% if dep_date %} · {{ dep_date }}{% endif %}
+            · {{ passengers }} passenger{{ 's' if passengers > 1 }}
+            · {{ (cabin or 'ECONOMY')|capitalize }}
+        </p>
+        {% if api_status and 'error' in api_status|lower %}
+        <p class="text-muted" style="margin-top:8px;font-size:0.78rem;opacity:0.7;">{{ api_status }}</p>
+        {% endif %}
+    </div>
+</section>
+
+<section class="section">
+    <div class="section-inner">
+        <div class="results-layout">
+
+            <!-- Sidebar filter -->
+            <aside class="sidebar">
+                <div class="card">
+                    <h3 class="sidebar-title">
+                        <i data-lucide="sliders-horizontal"
+                            style="width:15px;height:15px;vertical-align:middle;margin-right:6px;"></i>
+                        Refine Search
+                    </h3>
+                    <form action="{{ url_for('flight_search') }}" method="get">
+                        <div class="form-group">
+                            <label>From</label>
+                            <select name="origin" class="form-input">
+                                <option value="MNL" {% if origin=='MNL' %}selected{% endif %}>MNL — Manila</option>
+                                <option value="CEB" {% if origin=='CEB' %}selected{% endif %}>CEB — Cebu</option>
+                                <option value="DVO" {% if origin=='DVO' %}selected{% endif %}>DVO — Davao</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>To</label>
+                            <select name="destination" class="form-input">
+                                <option value="">Any</option>
+                                <option value="SIN" {% if destination=='SIN' %}selected{% endif %}>SIN — Singapore
+                                </option>
+                                <option value="HKG" {% if destination=='HKG' %}selected{% endif %}>HKG — Hong Kong
+                                </option>
+                                <option value="NRT" {% if destination=='NRT' %}selected{% endif %}>NRT — Tokyo</option>
+                                <option value="KUL" {% if destination=='KUL' %}selected{% endif %}>KUL — Kuala Lumpur
+                                </option>
+                                <option value="BKK" {% if destination=='BKK' %}selected{% endif %}>BKK — Bangkok
+                                </option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Date</label>
+                            <input type="date" name="date" class="form-input" value="{{ dep_date }}" />
+                        </div>
+                        <div class="form-group">
+                            <label>Passengers</label>
+                            <select name="passengers" class="form-input">
+                                {% for i in range(1, 6) %}
+                                <option value="{{ i }}" {% if passengers==i %}selected{% endif %}>{{ i }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Cabin</label>
+                            <select name="cabin" class="form-input">
+                                {% set selected_cabin = (cabin or 'ECONOMY')|upper %}
+                                <option value="ECONOMY" {% if selected_cabin=='ECONOMY' %}selected{% endif %}>Economy
+                                </option>
+                                <option value="PREMIUM_ECONOMY" {% if selected_cabin=='PREMIUM_ECONOMY' %}selected{%
+                                    endif %}>Premium Economy</option>
+                                <option value="BUSINESS" {% if selected_cabin=='BUSINESS' %}selected{% endif %}>Business
+                                </option>
+                                <option value="FIRST" {% if selected_cabin=='FIRST' %}selected{% endif %}>First</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn-outline full">
+                            <i data-lucide="refresh-cw"
+                                style="width:14px;height:14px;vertical-align:middle;margin-right:6px;"></i>Update Search
+                        </button>
+                    </form>
+                </div>
+            </aside>
+
+            <!-- Results -->
+            <div class="results-list">
+                {% if flights %}
+
+                <!-- Pagination info bar -->
+                <div class="pagination-bar" id="paginationBar">
+                    <span class="pagination-info" id="paginationInfo"></span>
+                    <div class="pagination-controls" id="paginationControls"></div>
+                </div>
+
+                <!-- Flight cards container -->
+                <div id="flightCardsContainer">
+                    {% for f in flights %}
+                    <div class="result-card flight-card flight-item" data-index="{{ loop.index0 }}">
+                        <div class="flight-airline">
+                            <span class="airline-badge">{{ f.airline[:2].upper() }}</span>
+                            <div>
+                                <strong>{{ f.airline }}</strong>
+                                <span class="flight-num">{{ f.flight_number }}</span>
+                            </div>
+                        </div>
+                        <div class="flight-route">
+                            <div class="route-point">
+                                <span class="route-code">{{ f.origin }}</span>
+                                <span class="route-time">{{ f.departure_time.strftime('%H:%M') }}</span>
+                                <span class="route-city">{{ f.origin_city }}</span>
+                            </div>
+                            <div class="route-line">
+                                <span class="route-duration">
+                                    {% set dur = (f.arrival_time - f.departure_time).seconds // 60 %}
+                                    {{ dur // 60 }}h {{ dur % 60 }}m
+                                </span>
+                                <div class="route-arrow">
+                                    <svg class="route-plane-line" viewBox="0 0 120 20"
+                                        xmlns="http://www.w3.org/2000/svg">
+                                        <line x1="0" y1="10" x2="100" y2="10" stroke="currentColor" stroke-width="1.5"
+                                            stroke-dasharray="4 3" />
+                                        <path d="M100 5 L120 10 L100 15 L104 10 Z" fill="currentColor" />
+                                    </svg>
+                                </div>
+                                <span class="route-direct">
+                                    <i data-lucide="check"
+                                        style="width:10px;height:10px;vertical-align:middle;margin-right:2px;"></i>Direct
+                                </span>
+                            </div>
+                            <div class="route-point">
+                                <span class="route-code">{{ f.destination }}</span>
+                                <span class="route-time">{{ f.arrival_time.strftime('%H:%M') }}</span>
+                                <span class="route-city">{{ f.destination_city }}</span>
+                            </div>
+                        </div>
+                        <div class="flight-price">
+                            <div class="price-tag">₱{{ '{:,.0f}'.format(f.price * passengers) }}</div>
+                            <div class="price-sub">{{ passengers }} pax · total</div>
+                            {% set fc = (f.flight_class or 'Economy')|lower %}
+                            {% if 'business' in fc %}
+                            <span class="cabin-badge business">Business</span>
+                            {% elif 'first' in fc %}
+                            <span class="cabin-badge first">First</span>
+                            {% elif 'premium' in fc %}
+                            <span class="cabin-badge premium">Premium</span>
+                            {% else %}
+                            <span class="cabin-badge economy">Economy</span>
+                            {% endif %}
+                            {% if f.seats_available is not none %}
+                            <div class="seats-left">
+                                <i data-lucide="armchair"
+                                    style="width:10px;height:10px;vertical-align:middle;margin-right:3px;"></i>{{
+                                f.seats_available }} seats left
+                            </div>
+                            {% endif %}
+                            <a href="{{ url_for('flight_book', flight_id=f.id, passengers=passengers) }}"
+                                class="btn-primary">
+                                Select <i data-lucide="arrow-right"
+                                    style="width:14px;height:14px;vertical-align:middle;margin-left:4px;"></i>
+                            </a>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <!-- Bottom pagination -->
+                <div class="pagination-bar pagination-bar-bottom" id="paginationBarBottom">
+                    <span class="pagination-info" id="paginationInfoBottom"></span>
+                    <div class="pagination-controls" id="paginationControlsBottom"></div>
+                </div>
+
+                {% else %}
+                <div class="empty-state card">
+                    <i data-lucide="plane-off"
+                        style="width:48px;height:48px;opacity:0.35;margin-bottom:1rem;display:block;margin-left:auto;margin-right:auto;color:var(--gray-400);"></i>
+                    <h2>No flights found</h2>
+                    <p>Try a different route, date, or cabin class.</p>
+                    <a href="{{ url_for('flights') }}" class="btn-outline">
+                        <i data-lucide="search"
+                            style="width:14px;height:14px;vertical-align:middle;margin-right:6px;"></i>New Search
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+    // ── Pagination ──────────────────────────────────────────────────────────────
+    (function () {
+        const PER_PAGE = 10;
+        const items = Array.from(document.querySelectorAll('.flight-item'));
+        if (!items.length) return;
+
+        const total = items.length;
+        let currentPage = 1;
+        const totalPages = Math.ceil(total / PER_PAGE);
+
+        function showPage(page) {
+            currentPage = page;
+            const start = (page - 1) * PER_PAGE;
+            const end = start + PER_PAGE;
+            items.forEach((el, i) => { el.style.display = (i >= start && i < end) ? '' : 'none'; });
+            updateUI();
+            const container = document.getElementById('flightCardsContainer');
+            if (container && page > 1) container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function buildControls(containerId, infoId) {
+            const info = document.getElementById(infoId);
+            const controls = document.getElementById(containerId);
+            if (!info || !controls) return;
+            const start = (currentPage - 1) * PER_PAGE + 1;
+            const end = Math.min(currentPage * PER_PAGE, total);
+            info.textContent = `Showing ${start}–${end} of ${total} flights`;
+            controls.innerHTML = '';
+            if (totalPages <= 1) return;
+
+            const prev = document.createElement('button');
+            prev.className = 'page-btn' + (currentPage === 1 ? ' disabled' : '');
+            prev.disabled = currentPage === 1;
+            prev.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>';
+            prev.addEventListener('click', () => { if (currentPage > 1) showPage(currentPage - 1); });
+            controls.appendChild(prev);
+
+            let pages = [];
+            if (totalPages <= 7) {
+                pages = Array.from({ length: totalPages }, (_, i) => i + 1);
+            } else {
+                pages = [1];
+                if (currentPage > 3) pages.push('...');
+                for (let p = Math.max(2, currentPage - 1); p <= Math.min(totalPages - 1, currentPage + 1); p++) pages.push(p);
+                if (currentPage < totalPages - 2) pages.push('...');
+                pages.push(totalPages);
+            }
+
+            pages.forEach(p => {
+                if (p === '...') {
+                    const dots = document.createElement('span');
+                    dots.className = 'page-dots';
+                    dots.textContent = '…';
+                    controls.appendChild(dots);
+                } else {
+                    const btn = document.createElement('button');
+                    btn.className = 'page-btn' + (p === currentPage ? ' active' : '');
+                    btn.textContent = p;
+                    btn.addEventListener('click', () => showPage(p));
+                    controls.appendChild(btn);
+                }
+            });
+
+            const next = document.createElement('button');
+            next.className = 'page-btn' + (currentPage === totalPages ? ' disabled' : '');
+            next.disabled = currentPage === totalPages;
+            next.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+            next.addEventListener('click', () => { if (currentPage < totalPages) showPage(currentPage + 1); });
+            controls.appendChild(next);
+        }
+
+        function updateUI() {
+            buildControls('paginationControls', 'paginationInfo');
+            buildControls('paginationControlsBottom', 'paginationInfoBottom');
+        }
+
+        if (totalPages <= 1) {
+            const b = document.getElementById('paginationBarBottom');
+            if (b) b.style.display = 'none';
+        }
+
+        showPage(1);
+    })();
+</script>
+{% endblock %}
