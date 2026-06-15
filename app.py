@@ -270,12 +270,20 @@ app.config["WTF_CSRF_ENABLED"] = True
 # Expect a DATABASE_URL for Supabase/PostgreSQL. Fail early if missing.
 db_url = os.getenv("DATABASE_URL")
 if not db_url:
-    raise RuntimeError(
-        "DATABASE_URL is required for Supabase/PostgreSQL. "
-        "Set it in your environment (or on your platform as a secret). "
-        "Example: postgres://user:password@db.<project>.supabase.co:"
-        "/5432/postgres"
-    )
+    # Don't fail import in serverless environments (Vercel). Use a local
+    # SQLite fallback for development / simple deployments. This is NOT
+    # suitable for production; set `DATABASE_URL` in platform secrets.
+    fallback = os.getenv("SQLITE_FALLBACK", "sqlite:///./dev.db")
+    db_url = fallback
+    try:
+        import logging
+
+        app.logger.warning(
+            "DATABASE_URL not set; falling back to SQLite (%s).",
+            fallback,
+        )
+    except Exception:
+        pass
 
 # Normalize common URL forms: SQLAlchemy prefers 'postgresql://'
 if db_url.startswith("postgres://"):
