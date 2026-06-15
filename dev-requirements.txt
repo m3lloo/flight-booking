@@ -1,6 +1,3 @@
 # Development / tooling dependencies
 alembic>=1.13
-black>=23.0
-flake8>=6.0
 pytest>=7.0
-isort>=5.0
