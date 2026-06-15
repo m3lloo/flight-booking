@@ -10,6 +10,7 @@ try:
 
     def handler(request, response):
         return handle_request(app, request, response)
+
 except Exception:
     # Fallback: expose WSGI `app` as `app` (some builders may detect it)
     # Keep `handler` for Vercel; if adapter isn't available the import will fail
