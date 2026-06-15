@@ -44,17 +44,13 @@ class AmadeusClient:
         self.api_key = os.getenv("AMADEUS_API_KEY", "YOUR_API_KEY")
         self.api_secret = os.getenv("AMADEUS_API_SECRET", "YOUR_API_SECRET")
 
-        self.token_url = (
-            "https://test.api.amadeus.com/v1/security/oauth2/token"
-        )
+        self.token_url = "https://test.api.amadeus.com/v1/security/oauth2/token"
         self.flight_offers_search_url = (
             "https://test.api.amadeus.com/v2/shopping/flight-offers"
         )
 
         if not self.api_key or not self.api_secret:
-            raise AmadeusClientError(
-                "Missing AMADEUS_API_KEY / AMADEUS_API_SECRET"
-            )
+            raise AmadeusClientError("Missing AMADEUS_API_KEY / AMADEUS_API_SECRET")
 
         self._access_token = None
         self._expires_at = 0
@@ -84,9 +80,7 @@ class AmadeusClient:
         self._access_token = data.get("access_token")
         self._expires_at = time.time() + int(data.get("expires_in", 1800))
         expires_in = data.get("expires_in")
-        logging.info(
-            "Amadeus: access token obtained, expires_in=%s", expires_in
-        )
+        logging.info("Amadeus: access token obtained, expires_in=%s", expires_in)
         return self._access_token
 
     def search_flight_offers(
@@ -119,8 +113,7 @@ class AmadeusClient:
                 }
             ],
             "travelers": [
-                {"id": str(i + 1), "travelerType": "ADULT"}
-                for i in range(adults)
+                {"id": str(i + 1), "travelerType": "ADULT"} for i in range(adults)
             ],
             "sources": ["GDS"],
             "searchCriteria": {
@@ -162,14 +155,10 @@ class AmadeusClient:
             price_total = first.get("price", {}).get("total")
             iata = None
             try:
-                iata = first["itineraries"][0]["segments"][0]["departure"][
-                    "iataCode"
-                ]
+                iata = first["itineraries"][0]["segments"][0]["departure"]["iataCode"]
             except Exception:
                 pass
-                logging.info(
-                    "Amadeus: first offer price.total=%s", price_total
-                )
+                logging.info("Amadeus: first offer price.total=%s", price_total)
                 logging.info("Amadeus: dep.iataCode=%s", iata)
         return offers
 
@@ -213,9 +202,7 @@ def map_offers_to_ui_fields(offers, passengers: int):
 
             # Create a simple object for the UI to consume
             cabin_str = (
-                offer["travelerPricings"][0]["fareDetailsBySegment"][0][
-                    "cabin"
-                ]
+                offer["travelerPricings"][0]["fareDetailsBySegment"][0]["cabin"]
             ).capitalize()
             mapped.append(
                 type(
@@ -252,12 +239,8 @@ def map_offers_to_ui_fields(offers, passengers: int):
 
 
 class BaseBookingForm(FlaskForm):
-    name = StringField(
-        "name", validators=[DataRequired(), Length(min=2, max=200)]
-    )
-    email = StringField(
-        "email", validators=[DataRequired(), Email(), Length(max=200)]
-    )
+    name = StringField("name", validators=[DataRequired(), Length(min=2, max=200)])
+    email = StringField("email", validators=[DataRequired(), Email(), Length(max=200)])
     phone = StringField("phone", validators=[Optional(), Length(max=30)])
     guests = IntegerField(
         "guests", validators=[DataRequired(), NumberRange(min=1, max=20)]
@@ -280,9 +263,7 @@ app = Flask(__name__)
 # Load local environment variables early so DATABASE_URL can come from .env.
 load_dotenv()
 
-app.secret_key = os.getenv(
-    "FLASK_SECRET_KEY", "dev-secret-key-change-in-production"
-)
+app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-secret-key-change-in-production")
 
 app.config["WTF_CSRF_ENABLED"] = True
 
@@ -462,9 +443,7 @@ def ensure_tables_exist():
         required = {"flight", "hotel", "booking"}
         missing = required - existing
         if missing:
-            app.logger.info(
-                "Missing tables detected: %s. Creating tables...", missing
-            )
+            app.logger.info("Missing tables detected: %s. Creating tables...", missing)
             db.create_all()
             app.logger.info("Database tables created.")
             return True
@@ -547,9 +526,7 @@ def flight_search():
             flights = map_offers_to_ui_fields(offers, passengers=passengers)
 
             # ── Cache flights in session so flight_book can retrieve them ──
-            session["amadeus_flights"] = [
-                serialize_ui_flight(f) for f in flights
-            ]
+            session["amadeus_flights"] = [serialize_ui_flight(f) for f in flights]
             session["amadeus_passengers"] = passengers
 
         except AmadeusClientError as e:
@@ -602,9 +579,7 @@ def flight_book(flight_id):
                 db.session.rollback()
             except Exception:
                 pass
-            logging.exception(
-                "DB lookup failed, falling back to session cache: %s", e
-            )
+            logging.exception("DB lookup failed, falling back to session cache: %s", e)
             cached = session.get("amadeus_flights", [])
             match = next((f for f in cached if f["id"] == flight_id), None)
             if match:
@@ -655,10 +630,7 @@ def flight_book(flight_id):
                     db.session.flush()  # get db_flight.id
 
                     ref = gen_ref()
-                    while (
-                        Booking.query.filter_by(reference=ref).first()
-                        is not None
-                    ):
+                    while Booking.query.filter_by(reference=ref).first() is not None:
                         ref = gen_ref()
 
                     booking = Booking(
@@ -706,10 +678,7 @@ def flight_book(flight_id):
                         )
 
                     ref = gen_ref()
-                    while (
-                        Booking.query.filter_by(reference=ref).first()
-                        is not None
-                    ):
+                    while Booking.query.filter_by(reference=ref).first() is not None:
                         ref = gen_ref()
 
                     booking = Booking(
@@ -854,9 +823,7 @@ def hotel_book(hotel_id):
                     )
 
                 ref = gen_ref()
-                while (
-                    Booking.query.filter_by(reference=ref).first() is not None
-                ):
+                while Booking.query.filter_by(reference=ref).first() is not None:
                     ref = gen_ref()
 
                 booking = Booking(
@@ -912,9 +879,7 @@ def hotel_book(hotel_id):
 @app.route("/booking/confirm/<ref>")
 def booking_confirm(ref):
     booking = Booking.query.filter_by(reference=ref).first_or_404()
-    item = (
-        booking.flight if booking.booking_type == "flight" else booking.hotel
-    )
+    item = booking.flight if booking.booking_type == "flight" else booking.hotel
     return render_template("booking_confirm.html", booking=booking, item=item)
 
 
@@ -926,11 +891,7 @@ def booking_lookup():
         ref = request.form.get("reference", "").upper()
         booking = Booking.query.filter_by(reference=ref).first()
         if booking:
-            item = (
-                booking.flight
-                if booking.booking_type == "flight"
-                else booking.hotel
-            )
+            item = booking.flight if booking.booking_type == "flight" else booking.hotel
     return render_template("booking_lookup.html", booking=booking, item=item)
 
 
