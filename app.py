@@ -276,8 +276,6 @@ if not db_url:
     fallback = os.getenv("SQLITE_FALLBACK", "sqlite:///./dev.db")
     db_url = fallback
     try:
-        import logging
-
         app.logger.warning(
             "DATABASE_URL not set; falling back to SQLite (%s).",
             fallback,
