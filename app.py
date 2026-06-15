@@ -654,7 +654,8 @@ def flight_book(flight_id):
                     db.session.add(booking)
 
                 return redirect(url_for("booking_confirm", ref=ref))
-            except Exception:
+            except Exception as e:
+                app.logger.exception("Booking failed (Amadeus path)")
                 flash(
                     "Unable to complete booking right now. Please try again.",
                     "error",
@@ -703,7 +704,8 @@ def flight_book(flight_id):
                     db.session.add(booking)
 
                 return redirect(url_for("booking_confirm", ref=ref))
-            except Exception:
+            except Exception as e:
+                app.logger.exception("Booking failed (DB-backed path)")
                 flash(
                     "Unable to complete booking right now. Please try again.",
                     "error",
