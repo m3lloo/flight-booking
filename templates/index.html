@@ -127,6 +127,34 @@
     </div>
 </section>
 
+<!-- ── STATS BAR ──────────────────────────────────────────────────────────── -->
+<section class="section stats-section">
+    <div class="section-inner">
+        <div class="stats-grid">
+            <div class="stat-card">
+                <i data-lucide="plane" class="stat-icon"></i>
+                <div class="stat-num">48,200+</div>
+                <div class="stat-label">Flights booked this year</div>
+            </div>
+            <div class="stat-card">
+                <i data-lucide="building-2" class="stat-icon"></i>
+                <div class="stat-num">3,500+</div>
+                <div class="stat-label">Hotels across Asia</div>
+            </div>
+            <div class="stat-card">
+                <i data-lucide="users" class="stat-icon"></i>
+                <div class="stat-num">12</div>
+                <div class="stat-label">Partner airlines</div>
+            </div>
+            <div class="stat-card">
+                <i data-lucide="star" class="stat-icon"></i>
+                <div class="stat-num">4.8 ★</div>
+                <div class="stat-label">Average traveler rating</div>
+            </div>
+        </div>
+    </div>
+</section>
+
 <!-- Popular Destinations -->
 <section class="section destinations">
     <div class="section-inner">
@@ -154,6 +182,64 @@
                 <div class="dest-price">{{ price }}</div>
             </a>
             {% endfor %}
+        </div>
+    </div>
+</section>
+
+<!-- ── HOW IT WORKS ───────────────────────────────────────────────────────── -->
+<section class="section how-section">
+    <div class="section-inner">
+        <p class="section-eyebrow">
+            <i data-lucide="list-ordered" style="width:12px;height:12px;vertical-align:middle;margin-right:5px;"></i>How
+            It Works
+        </p>
+        <h2 class="section-title">Book in 3 easy steps</h2>
+        <div class="how-grid">
+            <div class="how-card">
+                <div class="how-step navy">1</div>
+                <i data-lucide="search" style="width:28px;height:28px;color:var(--sky);margin-bottom:.75rem;"></i>
+                <h3>Search</h3>
+                <p>Pick your origin, destination, and travel dates to see available options.</p>
+            </div>
+            <div class="how-connector">
+                <i data-lucide="arrow-right" style="width:20px;height:20px;color:var(--gray-300);"></i>
+            </div>
+            <div class="how-card">
+                <div class="how-step sky">2</div>
+                <i data-lucide="check-square" style="width:28px;height:28px;color:var(--sky);margin-bottom:.75rem;"></i>
+                <h3>Choose</h3>
+                <p>Compare flights or hotels by price, airline, and amenities to find your best fit.</p>
+            </div>
+            <div class="how-connector">
+                <i data-lucide="arrow-right" style="width:20px;height:20px;color:var(--gray-300);"></i>
+            </div>
+            <div class="how-card">
+                <div class="how-step green">3</div>
+                <i data-lucide="badge-check"
+                    style="width:28px;height:28px;color:var(--green);margin-bottom:.75rem;"></i>
+                <h3>Confirm</h3>
+                <p>Fill in your details and receive your booking reference instantly by email.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ── PROMO BANNER ───────────────────────────────────────────────────────── -->
+<section class="section promo-section">
+    <div class="section-inner">
+        <div class="promo-banner">
+            <div class="promo-badge">
+                <i data-lucide="zap" style="width:13px;height:13px;vertical-align:middle;margin-right:4px;"></i>
+                Flash Sale · Ends June 30
+            </div>
+            <div class="promo-text">
+                <h3>Up to 30% off select Manila → Singapore flights</h3>
+                <p>Limited seats available — book before they're gone.</p>
+            </div>
+            <a href="{{ url_for('flight_search') }}?origin=MNL&destination=SIN" class="promo-cta">
+                Grab the deal
+                <i data-lucide="arrow-right" style="width:14px;height:14px;vertical-align:middle;margin-left:5px;"></i>
+            </a>
         </div>
     </div>
 </section>
@@ -199,9 +285,105 @@
     </div>
 </section>
 
+<!-- ── TRAVELER REVIEWS ────────────────────────────────────────────────────── -->
+<section class="section reviews-section">
+    <div class="section-inner">
+        <p class="section-eyebrow">
+            <i data-lucide="message-square"
+                style="width:12px;height:12px;vertical-align:middle;margin-right:5px;"></i>Traveler Reviews
+        </p>
+        <h2 class="section-title">What our travelers say</h2>
+        <div class="reviews-grid">
+            <div class="review-card">
+                <div class="review-stars">
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                </div>
+                <p class="review-text">"Booked my MNL → SIN flight in under 2 minutes. The instant confirmation made it
+                    so easy. Will definitely use SkyWay again."</p>
+                <div class="review-author">
+                    <div class="review-avatar" style="background:#DBEAFE;color:#1E40AF;">MA</div>
+                    <div>
+                        <strong>Maria A.</strong>
+                        <span>Manila</span>
+                    </div>
+                </div>
+            </div>
+            <div class="review-card">
+                <div class="review-stars">
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                </div>
+                <p class="review-text">"Best prices I found anywhere for Cebu → Tokyo. No hidden fees, no surprises.
+                    Absolutely love this platform."</p>
+                <div class="review-author">
+                    <div class="review-avatar" style="background:#FEF3C7;color:#92400E;">JR</div>
+                    <div>
+                        <strong>Jose R.</strong>
+                        <span>Cebu</span>
+                    </div>
+                </div>
+            </div>
+            <div class="review-card">
+                <div class="review-stars">
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star" class="star-filled"></i>
+                    <i data-lucide="star"
+                        style="width:14px;height:14px;color:var(--gray-300);display:inline-block;"></i>
+                </div>
+                <p class="review-text">"Hotel search is super easy. Found a 4-star in Singapore under ₱3,000/night. The
+                    whole booking took less than 5 minutes."</p>
+                <div class="review-author">
+                    <div class="review-avatar" style="background:#DCFCE7;color:#166534;">SC</div>
+                    <div>
+                        <strong>Sara C.</strong>
+                        <span>Davao</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ── NEWSLETTER ─────────────────────────────────────────────────────────── -->
+<section class="section newsletter-section">
+    <div class="section-inner">
+        <div class="newsletter-card">
+            <div class="newsletter-icon">
+                <i data-lucide="send" style="width:28px;height:28px;color:var(--sky);"></i>
+            </div>
+            <div class="newsletter-text">
+                <h3>Get travel deals in your inbox</h3>
+                <p>Weekly deals, no spam. Unsubscribe anytime.</p>
+            </div>
+            <form class="newsletter-form" onsubmit="handleNewsletter(event)">
+                <input type="email" class="form-input newsletter-input" placeholder="your@email.com" required />
+                <button type="submit" class="btn-primary newsletter-btn">Subscribe</button>
+            </form>
+        </div>
+    </div>
+</section>
+
 <script>
     document.querySelectorAll('input[type=date]').forEach(el => {
         el.min = new Date().toISOString().split('T')[0];
     });
+
+    function handleNewsletter(e) {
+        e.preventDefault();
+        const btn = e.target.querySelector('.newsletter-btn');
+        btn.textContent = 'Subscribed!';
+        btn.style.background = 'var(--green)';
+        btn.disabled = true;
+        e.target.querySelector('input').disabled = true;
+    }
 </script>
 {% endblock %}

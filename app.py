@@ -15,21 +15,29 @@ from flask import (
     url_for,
     flash,
     session,
+    abort,
 )
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
-from datetime import datetime
+from datetime import datetime, timedelta
 import os
 import random
 import string
+import re
+import uuid
+import json
+from threading import Lock
 
 from dotenv import load_dotenv
 from urllib.parse import urlparse
+from flask_session import Session
+import redis as redis_py
 
 # --- Inlined amadeus.py ---
 import time
 import requests
 import logging
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 
 class AmadeusClientError(Exception):
@@ -165,6 +173,40 @@ class AmadeusClient:
                 logging.info("Amadeus: dep.iataCode=%s", iata)
         return offers
 
+    def search_hotel_offers(
+        self,
+        city_code: str,
+        check_in: str = None,
+        check_out: str = None,
+        guests: int = 1,
+        currency: str = "PHP",
+        max_results: int = 20,
+    ):
+        token = self._get_access_token()
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        }
+
+        # Amadeus hotel endpoints vary; try a simple GET with query params
+        params = {"cityCode": city_code, "page[limit]": max_results}
+        if check_in:
+            params["checkInDate"] = check_in
+        if check_out:
+            params["checkOutDate"] = check_out
+
+        url = "https://test.api.amadeus.com/v2/shopping/hotel-offers"
+        resp = requests.get(url, headers=headers, params=params, timeout=20)
+
+        if resp.status_code >= 400:
+            logging.error("Amadeus: hotel search failed (%s): %s", resp.status_code, resp.text)
+            raise AmadeusClientError("Hotel search failed (%s): %s" % (resp.status_code, resp.text))
+
+        data = resp.json()
+        offers = data.get("data", [])
+        logging.info("Amadeus: hotel offers returned: %d", len(offers))
+        return offers
+
 
 def map_offers_to_ui_fields(offers, passengers: int):
     """Convert Amadeus offer objects into the UI template fields."""
@@ -232,9 +274,47 @@ def map_offers_to_ui_fields(offers, passengers: int):
                 )
             )
         except (KeyError, IndexError, ValueError) as e:
-            print(f"Skipping offer {i} due to parsing error: {e}")
+            app.logger.warning("Skipping offer %d due to parsing error: %s", i, e)
             continue
 
+    return mapped
+
+
+def map_hotels_to_ui_fields(offers, guests: int):
+    mapped = []
+    for i, offer in enumerate(offers or []):
+        try:
+            hotel = offer.get("hotel", {}) if isinstance(offer, dict) else {}
+            name = hotel.get("name") or offer.get("name") or f"Hotel {i}"
+            city = hotel.get("cityCode") or hotel.get("address", {}).get("city") or ""
+            country = hotel.get("countryCode") or hotel.get("address", {}).get("countryName") or ""
+            price = None
+            try:
+                price = float(offer.get("offers", [])[0].get("price", {}).get("total", 0) or 0)
+            except Exception:
+                pass
+
+            mapped.append(
+                type(
+                    "UIHotel",
+                    (),
+                    {
+                        "id": 20000 + i,
+                        "name": name,
+                        "city": city,
+                        "country": country,
+                        "stars": hotel.get("rating") or 3,
+                        "price_per_night": price or 0.0,
+                        "description": hotel.get("description") or "",
+                        "amenities": ", ".join(hotel.get("amenities", []) if isinstance(hotel.get("amenities", []), list) else []),
+                        "rooms_available": None,
+                        "image_placeholder": None,
+                    },
+                )
+            )
+        except Exception:
+            app.logger.exception("Failed to map hotel offer %s", i)
+            continue
     return mapped
 
 
@@ -311,6 +391,21 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
 migrate = Migrate(app, db)
+
+# Configure Redis-backed server-side sessions/cache when REDIS_URL is provided
+REDIS_URL = os.getenv("REDIS_URL")
+redis_client = None
+if REDIS_URL:
+    try:
+        redis_client = redis_py.from_url(REDIS_URL)
+        app.config["SESSION_TYPE"] = "redis"
+        app.config["SESSION_REDIS"] = redis_client
+        app.config["SESSION_PERMANENT"] = False
+        Session(app)
+        app.logger.info("Configured Redis-backed sessions")
+    except Exception:
+        app.logger.exception("Failed to configure Redis sessions; continuing without Redis")
+        redis_client = None
 
 
 # ─── MODELS ────────────────────────────────────────────────────────────────────
@@ -395,6 +490,44 @@ class Booking(db.Model):
     )
 
 
+class AmadeusCache(db.Model):
+    """Server-side cache for Amadeus search payloads to avoid large client-side
+    sessions (cookies) and to provide short-lived storage for booking flows.
+    """
+
+    id = db.Column(db.String(36), primary_key=True)
+    payload = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    expires_at = db.Column(db.DateTime, nullable=False)
+
+    def is_expired(self):
+        return datetime.utcnow() >= self.expires_at
+
+
+# Very small in-process rate limiter (per-IP). Not suitable for multi-worker
+# production, but useful as a basic protection until a proper upstream rate
+# limiter (e.g., Cloudflare, Gunicorn middleware, or Redis-backed limiter)
+# is added.
+_rl_lock = Lock()
+_rate_limits = {}  # ip -> [(timestamp), ...]
+RATE_LIMIT_MAX = int(os.getenv("RATE_LIMIT_MAX", "30"))
+RATE_LIMIT_PERIOD = int(os.getenv("RATE_LIMIT_PERIOD", "60"))
+
+
+def is_rate_limited(ip: str) -> bool:
+    now = datetime.utcnow().timestamp()
+    with _rl_lock:
+        arr = _rate_limits.get(ip, [])
+        # drop old entries
+        arr = [t for t in arr if now - t < RATE_LIMIT_PERIOD]
+        if len(arr) >= RATE_LIMIT_MAX:
+            _rate_limits[ip] = arr
+            return True
+        arr.append(now)
+        _rate_limits[ip] = arr
+        return False
+
+
 # ─── HELPERS ───────────────────────────────────────────────────────────────────
 
 
@@ -440,6 +573,49 @@ def deserialize_ui_flight(d):
             "flight_class": d["flight_class"],
         },
     )
+
+
+def save_amadeus_cache(data, ttl_seconds=1200):
+    cache_id = str(uuid.uuid4())
+    payload = json.dumps(data, default=str)
+    if redis_client:
+        try:
+            redis_client.setex(f"amadeus:{cache_id}", ttl_seconds, payload)
+            return cache_id
+        except Exception:
+            app.logger.exception("Failed to write amadeus cache to Redis, falling back to DB")
+
+    expires = datetime.utcnow() + timedelta(seconds=ttl_seconds)
+    ac = AmadeusCache(id=cache_id, payload=payload, expires_at=expires)
+    try:
+        with db.session.begin():
+            db.session.add(ac)
+        return cache_id
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Failed to persist Amadeus cache to DB")
+        return None
+
+
+def load_amadeus_cache(cache_id):
+    if not cache_id:
+        return None
+    if redis_client:
+        try:
+            val = redis_client.get(f"amadeus:{cache_id}")
+            if val:
+                return json.loads(val)
+        except Exception:
+            app.logger.exception("Failed to read amadeus cache from Redis, falling back to DB")
+
+    try:
+        ac = db.session.get(AmadeusCache, cache_id)
+        if ac and not ac.is_expired():
+            return json.loads(ac.payload)
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Failed to read amadeus cache from DB")
+    return None
 
 
 # -- Database utilities -----------------------------------------------------
@@ -511,42 +687,85 @@ def flights():
 
 @app.route("/flights/search")
 def flight_search():
-    origin = request.args.get("origin", "").upper()
-    destination = request.args.get("destination", "").upper()
+    origin = (request.args.get("origin", "") or "").upper()
+    destination = (request.args.get("destination", "") or "").upper()
     dep_date = request.args.get("date", "")
-    passengers = int(request.args.get("passengers", 1))
+    try:
+        passengers = int(request.args.get("passengers", 1))
+    except ValueError:
+        passengers = 1
     cabin = (request.args.get("cabin", "ECONOMY") or "ECONOMY").upper()
 
     api_status = "Not connected"
     flights = []
 
-    if origin and destination and dep_date:
-        try:
-            client = AmadeusClient()
-            api_status = "Connected"
-
-            offers = client.search_flight_offers(
+    # Basic rate limiting per-IP
+    client_ip = request.remote_addr or "unknown"
+    if is_rate_limited(client_ip):
+        api_status = "Rate limit exceeded"
+        app.logger.warning("Rate limit exceeded for %s", client_ip)
+        return (
+            render_template(
+                "flight_results.html",
+                flights=[],
                 origin=origin,
                 destination=destination,
-                departure_date=dep_date,
-                adults=passengers,
+                dep_date=dep_date,
+                passengers=passengers,
+                api_status=api_status,
                 cabin=cabin,
-                currency=os.getenv("AMADEUS_CURRENCY", "PHP"),
-                max_results=200,
-            )
+            ),
+            429,
+        )
 
-            # Use the local mapper defined above (inlined Amadeus helper)
-            flights = map_offers_to_ui_fields(offers, passengers=passengers)
+    # Input validation: IATA codes and date
+    iata_re = re.compile(r"^[A-Z]{3}$")
+    if origin and destination and dep_date:
+        if not iata_re.match(origin) or not iata_re.match(destination):
+            api_status = "Invalid origin/destination IATA codes"
+            app.logger.info("Invalid IATA codes: %s -> %s", origin, destination)
+        else:
+            try:
+                dep_dt = datetime.strptime(dep_date, "%Y-%m-%d").date()
+                if dep_dt < datetime.utcnow().date():
+                    api_status = "Departure date cannot be in the past"
+                elif cabin not in ("ECONOMY", "PREMIUM_ECONOMY", "BUSINESS", "FIRST"):
+                    api_status = "Invalid cabin class"
+                else:
+                    client = AmadeusClient()
+                    api_status = "Connected"
 
-            # ── Cache flights in session so flight_book can retrieve them ──
-            session["amadeus_flights"] = [
-                serialize_ui_flight(f) for f in flights]
-            session["amadeus_passengers"] = passengers
+                    offers = client.search_flight_offers(
+                        origin=origin,
+                        destination=destination,
+                        departure_date=dep_date,
+                        adults=passengers,
+                        cabin=cabin,
+                        currency=os.getenv("AMADEUS_CURRENCY", "PHP"),
+                        max_results=200,
+                    )
 
-        except AmadeusClientError as e:
-            api_status = f"Amadeus error: {str(e)[:120]}"
-        except Exception as e:
-            api_status = f"Amadeus unknown error: {str(e)[:120]}"
+                    # Map offers to UI flights
+                    flights = map_offers_to_ui_fields(offers, passengers=passengers)
+
+                    # Store serialized flights in server-side cache (Redis preferred)
+                    try:
+                        payload_list = [serialize_ui_flight(f) for f in flights]
+                        cache_id = save_amadeus_cache(payload_list, ttl_seconds=20 * 60)
+                        if cache_id:
+                            session["amadeus_cache_id"] = cache_id
+                            session["amadeus_passengers"] = passengers
+                        else:
+                            # fallback to session cookie if cache failed
+                            session["amadeus_flights"] = payload_list
+                            session["amadeus_passengers"] = passengers
+                    except Exception:
+                        app.logger.exception("Failed to cache Amadeus results server-side")
+                        session["amadeus_flights"] = [serialize_ui_flight(f) for f in flights]
+                        session["amadeus_passengers"] = passengers
+
+            except ValueError:
+                api_status = "Invalid date format; expected YYYY-MM-DD"
 
     if not flights:
         flights = []
@@ -577,11 +796,24 @@ def flight_book(flight_id):
     if flight_id >= 10000:
         # Directly use the session cache for Amadeus results and avoid
         # any DB queries which may fail if migrations haven't been run.
-        cached = session.get("amadeus_flights", [])
-        match = next((f for f in cached if f["id"] == flight_id), None)
+        cache_id = session.get("amadeus_cache_id")
+        match = None
+        if cache_id:
+            try:
+                payload = load_amadeus_cache(cache_id)
+                if payload:
+                    match = next((f for f in payload if f.get("id") == flight_id), None)
+            except Exception:
+                app.logger.exception("Failed to load Amadeus cache, falling back to session payload")
+
+        if match is None:
+            cached = session.get("amadeus_flights", [])
+            match = next((f for f in cached if f["id"] == flight_id), None)
+
         if match is None:
             flash("Flight not found. Please search again.", "error")
             return redirect(url_for("flights"))
+
         flight = deserialize_ui_flight(match)
         is_amadeus = True
     else:
@@ -594,9 +826,21 @@ def flight_book(flight_id):
             except Exception:
                 pass
             logging.exception(
-                "DB lookup failed, falling back to session cache: %s", e)
-            cached = session.get("amadeus_flights", [])
-            match = next((f for f in cached if f["id"] == flight_id), None)
+                "DB lookup failed, falling back to server-side/session cache: %s", e)
+
+            match = None
+            cache_id = session.get("amadeus_cache_id")
+            if cache_id:
+                try:
+                    payload = load_amadeus_cache(cache_id)
+                    if payload:
+                        match = next((f for f in payload if f.get("id") == flight_id), None)
+                except Exception:
+                    app.logger.exception("Failed to read Amadeus cache during DB lookup fallback")
+
+            if match is None:
+                cached = session.get("amadeus_flights", [])
+                match = next((f for f in cached if f["id"] == flight_id), None)
             if match:
                 flight = deserialize_ui_flight(match)
                 is_amadeus = True
@@ -607,13 +851,9 @@ def flight_book(flight_id):
     form = FlightBookingForm()
 
     if request.method == "POST":
-        passengers = int(request.form.get("passengers", passengers))
-        name = request.form.get("name", "").strip()
-        email = request.form.get("email", "").strip().lower()
-        phone = request.form.get("phone", "").strip()
-
-        if not name or not email:
-            flash("Please fill in all required fields.", "error")
+        # Enforce CSRF + validators
+        if not form.validate_on_submit():
+            flash("Invalid booking details. Please check the form and try again.", "error")
             return (
                 render_template(
                     "flight_book.html",
@@ -624,10 +864,34 @@ def flight_book(flight_id):
                 400,
             )
 
+        passengers = int(form.passengers.data or passengers)
+        name = (form.name.data or "").strip()
+        email = (form.email.data or "").strip().lower()
+        phone = (form.phone.data or "").strip()
+
         if is_amadeus:
-            # For Amadeus flights: persist a Flight row so booking FK works
+            # For Amadeus flights: persist or reuse a Flight row so booking FK works
             try:
-                with db.session.begin():
+                # Try to locate an existing identical flight to avoid duplicates
+                existing = None
+                try:
+                    existing = (
+                        db.session.query(Flight)
+                        .filter_by(
+                            flight_number=flight.flight_number,
+                            origin=flight.origin,
+                            destination=flight.destination,
+                            departure_time=flight.departure_time,
+                            arrival_time=flight.arrival_time,
+                        )
+                        .first()
+                    )
+                except Exception:
+                    db.session.rollback()
+
+                if existing:
+                    db_flight = existing
+                else:
                     db_flight = Flight(
                         flight_number=flight.flight_number,
                         airline=flight.airline,
@@ -644,10 +908,12 @@ def flight_book(flight_id):
                     db.session.add(db_flight)
                     db.session.flush()  # get db_flight.id
 
+                # Create booking with unique reference, retrying on collision
+                attempts = 0
+                max_attempts = 5
+                while True:
+                    attempts += 1
                     ref = gen_ref()
-                    while Booking.query.filter_by(reference=ref).first() is not None:
-                        ref = gen_ref()
-
                     booking = Booking(
                         reference=ref,
                         booking_type="flight",
@@ -660,15 +926,33 @@ def flight_book(flight_id):
                         total_price=flight.price * passengers,
                         status="confirmed",
                     )
-                    db.session.add(booking)
+                    try:
+                        with db.session.begin():
+                            db.session.add(booking)
+                        break
+                    except IntegrityError:
+                        db.session.rollback()
+                        app.logger.warning("Reference collision when creating booking, retrying")
+                        if attempts >= max_attempts:
+                            raise
 
                 return redirect(url_for("booking_confirm", ref=ref))
-            except Exception as e:
-                app.logger.exception("Booking failed (Amadeus path)")
-                flash(
-                    "Unable to complete booking right now. Please try again.",
-                    "error",
+            except IntegrityError:
+                app.logger.exception("Booking failed due to reference conflict (Amadeus path)")
+                flash("Unable to complete booking right now. Please try again.", "error")
+                return (
+                    render_template(
+                        "flight_book.html",
+                        flight=flight,
+                        passengers=passengers,
+                        form=form,
+                    ),
+                    500,
                 )
+            except SQLAlchemyError:
+                db.session.rollback()
+                app.logger.exception("Booking failed (Amadeus DB path)")
+                flash("Unable to complete booking right now. Please try again.", "error")
                 return (
                     render_template(
                         "flight_book.html",
@@ -693,32 +977,52 @@ def flight_book(flight_id):
                             passengers=passengers,
                         )
 
-                    ref = gen_ref()
-                    while Booking.query.filter_by(reference=ref).first() is not None:
+                    # Create booking with unique reference and update seats atomically
+                    attempts = 0
+                    max_attempts = 5
+                    while True:
+                        attempts += 1
                         ref = gen_ref()
-
-                    booking = Booking(
-                        reference=ref,
-                        booking_type="flight",
-                        flight_id=flight_id,
-                        hotel_id=None,
-                        guest_name=name,
-                        guest_email=email,
-                        guest_phone=phone,
-                        passengers=passengers,
-                        total_price=flight.price * passengers,
-                        status="confirmed",
-                    )
-                    flight.seats_available -= passengers
-                    db.session.add(booking)
+                        booking = Booking(
+                            reference=ref,
+                            booking_type="flight",
+                            flight_id=flight_id,
+                            hotel_id=None,
+                            guest_name=name,
+                            guest_email=email,
+                            guest_phone=phone,
+                            passengers=passengers,
+                            total_price=flight.price * passengers,
+                            status="confirmed",
+                        )
+                        try:
+                            db.session.add(booking)
+                            flight.seats_available -= passengers
+                            # commit happens at context exit
+                            break
+                        except IntegrityError:
+                            db.session.rollback()
+                            app.logger.warning("Reference collision when creating booking, retrying")
+                            if attempts >= max_attempts:
+                                raise
 
                 return redirect(url_for("booking_confirm", ref=ref))
-            except Exception as e:
-                app.logger.exception("Booking failed (DB-backed path)")
-                flash(
-                    "Unable to complete booking right now. Please try again.",
-                    "error",
+            except IntegrityError:
+                app.logger.exception("Booking failed due to reference conflict (DB-backed path)")
+                flash("Unable to complete booking right now. Please try again.", "error")
+                return (
+                    render_template(
+                        "flight_book.html",
+                        flight=flight,
+                        passengers=passengers,
+                        form=form,
+                    ),
+                    500,
                 )
+            except SQLAlchemyError:
+                db.session.rollback()
+                app.logger.exception("Booking failed (DB-backed path)")
+                flash("Unable to complete booking right now. Please try again.", "error")
                 return (
                     render_template(
                         "flight_book.html",
@@ -751,12 +1055,9 @@ def hotel_search():
     check_in = request.args.get("check_in", "")
     check_out = request.args.get("check_out", "")
     guests = int(request.args.get("guests", 1))
-
-    query = Hotel.query
-    if city:
-        query = query.filter(Hotel.city.ilike(f"%{city}%"))
-
     nights = 1
+    ci = None
+    co = None
     if check_in and check_out:
         try:
             ci = datetime.strptime(check_in, "%Y-%m-%d").date()
@@ -765,7 +1066,49 @@ def hotel_search():
         except ValueError:
             pass
 
-    results = query.all()
+    # Prefer Amadeus hotel search when city looks like a 3-letter IATA code
+    iata_re = re.compile(r"^[A-Z]{3}$")
+    use_amadeus = False
+    if city and (iata_re.match(city.upper()) or os.getenv("AMADEUS_HOTELS", "1") == "1"):
+        use_amadeus = True
+
+    results = []
+    api_status = None
+    if use_amadeus:
+        try:
+            client = AmadeusClient()
+            offers = client.search_hotel_offers(
+                city_code=city.upper(),
+                check_in=check_in or None,
+                check_out=check_out or None,
+                guests=guests,
+                currency=os.getenv("AMADEUS_CURRENCY", "PHP"),
+                max_results=50,
+            )
+            results = map_hotels_to_ui_fields(offers, guests=guests)
+            api_status = "Connected"
+            # Cache results server-side like flights
+            try:
+                cache_id = save_amadeus_cache([{
+                    "id": h.id,
+                    "name": h.name,
+                    "city": h.city,
+                    "price_per_night": h.price_per_night,
+                } for h in results], ttl_seconds=20 * 60)
+                session["amadeus_cache_id"] = cache_id
+            except Exception:
+                app.logger.exception("Failed to cache hotel offers")
+        except AmadeusClientError as e:
+            api_status = f"Amadeus error: {str(e)[:120]}"
+        except Exception:
+            api_status = "Amadeus unknown error"
+
+    if not results:
+        # Fallback to DB search
+        query = Hotel.query
+        if city:
+            query = query.filter(Hotel.city.ilike(f"%{city}%"))
+        results = query.all()
 
     return render_template(
         "hotel_results.html",
@@ -775,12 +1118,15 @@ def hotel_search():
         check_out=check_out,
         guests=guests,
         nights=nights,
+        api_status=api_status,
     )
 
 
 @app.route("/hotels/book/<int:hotel_id>", methods=["GET", "POST"])
 def hotel_book(hotel_id):
-    hotel = Hotel.query.get_or_404(hotel_id)
+    hotel = db.session.get(Hotel, hotel_id)
+    if hotel is None:
+        abort(404)
     check_in = request.args.get("check_in", "")
     check_out = request.args.get("check_out", "")
     guests = int(request.args.get("guests", 1))
@@ -839,33 +1185,57 @@ def hotel_book(hotel_id):
                         nights=nights,
                     )
 
-                ref = gen_ref()
-                while Booking.query.filter_by(reference=ref).first() is not None:
+                # create booking and handle possible reference collision
+                attempts = 0
+                max_attempts = 5
+                while True:
+                    attempts += 1
                     ref = gen_ref()
-
-                booking = Booking(
-                    reference=ref,
-                    booking_type="hotel",
-                    flight_id=None,
-                    hotel_id=hotel_id,
-                    guest_name=guest_name,
-                    guest_email=guest_email,
-                    guest_phone=guest_phone,
-                    passengers=guests_int,
-                    check_in=ci,
-                    check_out=co,
-                    total_price=hotel.price_per_night * nights_actual,
-                    status="confirmed",
-                )
-                hotel.rooms_available -= max(1, guests_int)
-                db.session.add(booking)
+                    booking = Booking(
+                        reference=ref,
+                        booking_type="hotel",
+                        flight_id=None,
+                        hotel_id=hotel_id,
+                        guest_name=guest_name,
+                        guest_email=guest_email,
+                        guest_phone=guest_phone,
+                        passengers=guests_int,
+                        check_in=ci,
+                        check_out=co,
+                        total_price=hotel.price_per_night * nights_actual,
+                        status="confirmed",
+                    )
+                    try:
+                        db.session.add(booking)
+                        hotel.rooms_available -= max(1, guests_int)
+                        break
+                    except IntegrityError:
+                        db.session.rollback()
+                        app.logger.warning("Reference collision when creating hotel booking, retrying")
+                        if attempts >= max_attempts:
+                            raise
 
             return redirect(url_for("booking_confirm", ref=ref))
-        except Exception:
-            flash(
-                "Unable to complete booking right now. Please try again.",
-                "error",
+        except IntegrityError:
+            db.session.rollback()
+            app.logger.exception("Booking failed due to reference conflict (hotel path)")
+            flash("Unable to complete booking right now. Please try again.", "error")
+            return (
+                render_template(
+                    "hotel_book.html",
+                    hotel=hotel,
+                    check_in=check_in,
+                    check_out=check_out,
+                    guests=guests,
+                    nights=nights,
+                    form=form,
+                ),
+                500,
             )
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception("Booking failed (hotel path)")
+            flash("Unable to complete booking right now. Please try again.", "error")
             return (
                 render_template(
                     "hotel_book.html",
