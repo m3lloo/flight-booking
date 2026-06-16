@@ -32,6 +32,7 @@ from dotenv import load_dotenv
 from urllib.parse import urlparse
 from flask_session import Session
 import redis as redis_py
+from werkzeug.security import generate_password_hash, check_password_hash
 
 # --- Inlined amadeus.py ---
 import time
@@ -199,8 +200,10 @@ class AmadeusClient:
         resp = requests.get(url, headers=headers, params=params, timeout=20)
 
         if resp.status_code >= 400:
-            logging.error("Amadeus: hotel search failed (%s): %s", resp.status_code, resp.text)
-            raise AmadeusClientError("Hotel search failed (%s): %s" % (resp.status_code, resp.text))
+            logging.error("Amadeus: hotel search failed (%s): %s",
+                          resp.status_code, resp.text)
+            raise AmadeusClientError(
+                "Hotel search failed (%s): %s" % (resp.status_code, resp.text))
 
         data = resp.json()
         offers = data.get("data", [])
@@ -274,7 +277,8 @@ def map_offers_to_ui_fields(offers, passengers: int):
                 )
             )
         except (KeyError, IndexError, ValueError) as e:
-            app.logger.warning("Skipping offer %d due to parsing error: %s", i, e)
+            app.logger.warning(
+                "Skipping offer %d due to parsing error: %s", i, e)
             continue
 
     return mapped
@@ -286,11 +290,14 @@ def map_hotels_to_ui_fields(offers, guests: int):
         try:
             hotel = offer.get("hotel", {}) if isinstance(offer, dict) else {}
             name = hotel.get("name") or offer.get("name") or f"Hotel {i}"
-            city = hotel.get("cityCode") or hotel.get("address", {}).get("city") or ""
-            country = hotel.get("countryCode") or hotel.get("address", {}).get("countryName") or ""
+            city = hotel.get("cityCode") or hotel.get(
+                "address", {}).get("city") or ""
+            country = hotel.get("countryCode") or hotel.get(
+                "address", {}).get("countryName") or ""
             price = None
             try:
-                price = float(offer.get("offers", [])[0].get("price", {}).get("total", 0) or 0)
+                price = float(offer.get("offers", [])[0].get(
+                    "price", {}).get("total", 0) or 0)
             except Exception:
                 pass
 
@@ -404,7 +411,8 @@ if REDIS_URL:
         Session(app)
         app.logger.info("Configured Redis-backed sessions")
     except Exception:
-        app.logger.exception("Failed to configure Redis sessions; continuing without Redis")
+        app.logger.exception(
+            "Failed to configure Redis sessions; continuing without Redis")
         redis_client = None
 
 
@@ -583,7 +591,8 @@ def save_amadeus_cache(data, ttl_seconds=1200):
             redis_client.setex(f"amadeus:{cache_id}", ttl_seconds, payload)
             return cache_id
         except Exception:
-            app.logger.exception("Failed to write amadeus cache to Redis, falling back to DB")
+            app.logger.exception(
+                "Failed to write amadeus cache to Redis, falling back to DB")
 
     expires = datetime.utcnow() + timedelta(seconds=ttl_seconds)
     ac = AmadeusCache(id=cache_id, payload=payload, expires_at=expires)
@@ -606,7 +615,8 @@ def load_amadeus_cache(cache_id):
             if val:
                 return json.loads(val)
         except Exception:
-            app.logger.exception("Failed to read amadeus cache from Redis, falling back to DB")
+            app.logger.exception(
+                "Failed to read amadeus cache from Redis, falling back to DB")
 
     try:
         ac = db.session.get(AmadeusCache, cache_id)
@@ -723,7 +733,8 @@ def flight_search():
     if origin and destination and dep_date:
         if not iata_re.match(origin) or not iata_re.match(destination):
             api_status = "Invalid origin/destination IATA codes"
-            app.logger.info("Invalid IATA codes: %s -> %s", origin, destination)
+            app.logger.info("Invalid IATA codes: %s -> %s",
+                            origin, destination)
         else:
             try:
                 dep_dt = datetime.strptime(dep_date, "%Y-%m-%d").date()
@@ -746,12 +757,15 @@ def flight_search():
                     )
 
                     # Map offers to UI flights
-                    flights = map_offers_to_ui_fields(offers, passengers=passengers)
+                    flights = map_offers_to_ui_fields(
+                        offers, passengers=passengers)
 
                     # Store serialized flights in server-side cache (Redis preferred)
                     try:
-                        payload_list = [serialize_ui_flight(f) for f in flights]
-                        cache_id = save_amadeus_cache(payload_list, ttl_seconds=20 * 60)
+                        payload_list = [
+                            serialize_ui_flight(f) for f in flights]
+                        cache_id = save_amadeus_cache(
+                            payload_list, ttl_seconds=20 * 60)
                         if cache_id:
                             session["amadeus_cache_id"] = cache_id
                             session["amadeus_passengers"] = passengers
@@ -760,8 +774,10 @@ def flight_search():
                             session["amadeus_flights"] = payload_list
                             session["amadeus_passengers"] = passengers
                     except Exception:
-                        app.logger.exception("Failed to cache Amadeus results server-side")
-                        session["amadeus_flights"] = [serialize_ui_flight(f) for f in flights]
+                        app.logger.exception(
+                            "Failed to cache Amadeus results server-side")
+                        session["amadeus_flights"] = [
+                            serialize_ui_flight(f) for f in flights]
                         session["amadeus_passengers"] = passengers
 
             except ValueError:
@@ -802,9 +818,11 @@ def flight_book(flight_id):
             try:
                 payload = load_amadeus_cache(cache_id)
                 if payload:
-                    match = next((f for f in payload if f.get("id") == flight_id), None)
+                    match = next(
+                        (f for f in payload if f.get("id") == flight_id), None)
             except Exception:
-                app.logger.exception("Failed to load Amadeus cache, falling back to session payload")
+                app.logger.exception(
+                    "Failed to load Amadeus cache, falling back to session payload")
 
         if match is None:
             cached = session.get("amadeus_flights", [])
@@ -834,9 +852,11 @@ def flight_book(flight_id):
                 try:
                     payload = load_amadeus_cache(cache_id)
                     if payload:
-                        match = next((f for f in payload if f.get("id") == flight_id), None)
+                        match = next(
+                            (f for f in payload if f.get("id") == flight_id), None)
                 except Exception:
-                    app.logger.exception("Failed to read Amadeus cache during DB lookup fallback")
+                    app.logger.exception(
+                        "Failed to read Amadeus cache during DB lookup fallback")
 
             if match is None:
                 cached = session.get("amadeus_flights", [])
@@ -853,7 +873,8 @@ def flight_book(flight_id):
     if request.method == "POST":
         # Enforce CSRF + validators
         if not form.validate_on_submit():
-            flash("Invalid booking details. Please check the form and try again.", "error")
+            flash(
+                "Invalid booking details. Please check the form and try again.", "error")
             return (
                 render_template(
                     "flight_book.html",
@@ -932,13 +953,15 @@ def flight_book(flight_id):
                         break
                     except IntegrityError:
                         db.session.rollback()
-                        app.logger.warning("Reference collision when creating booking, retrying")
+                        app.logger.warning(
+                            "Reference collision when creating booking, retrying")
                         if attempts >= max_attempts:
                             raise
 
                 return redirect(url_for("booking_confirm", ref=ref))
             except IntegrityError:
-                app.logger.exception("Booking failed due to reference conflict (Amadeus path)")
+                app.logger.exception(
+                    "Booking failed due to reference conflict (Amadeus path)")
                 flash("Unable to complete booking right now. Please try again.", "error")
                 return (
                     render_template(
@@ -1002,13 +1025,15 @@ def flight_book(flight_id):
                             break
                         except IntegrityError:
                             db.session.rollback()
-                            app.logger.warning("Reference collision when creating booking, retrying")
+                            app.logger.warning(
+                                "Reference collision when creating booking, retrying")
                             if attempts >= max_attempts:
                                 raise
 
                 return redirect(url_for("booking_confirm", ref=ref))
             except IntegrityError:
-                app.logger.exception("Booking failed due to reference conflict (DB-backed path)")
+                app.logger.exception(
+                    "Booking failed due to reference conflict (DB-backed path)")
                 flash("Unable to complete booking right now. Please try again.", "error")
                 return (
                     render_template(
@@ -1211,14 +1236,16 @@ def hotel_book(hotel_id):
                         break
                     except IntegrityError:
                         db.session.rollback()
-                        app.logger.warning("Reference collision when creating hotel booking, retrying")
+                        app.logger.warning(
+                            "Reference collision when creating hotel booking, retrying")
                         if attempts >= max_attempts:
                             raise
 
             return redirect(url_for("booking_confirm", ref=ref))
         except IntegrityError:
             db.session.rollback()
-            app.logger.exception("Booking failed due to reference conflict (hotel path)")
+            app.logger.exception(
+                "Booking failed due to reference conflict (hotel path)")
             flash("Unable to complete booking right now. Please try again.", "error")
             return (
                 render_template(
@@ -1280,6 +1307,90 @@ def booking_lookup():
         if booking:
             item = booking.flight if booking.booking_type == "flight" else booking.hotel
     return render_template("booking_lookup.html", booking=booking, item=item)
+
+
+# --- Simple file-backed user store and auth routes ------------------------
+USERS_FILE = os.path.join(os.path.dirname(__file__), "users.json")
+
+
+def load_users():
+    try:
+        if os.path.exists(USERS_FILE):
+            with open(USERS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+    except Exception:
+        app.logger.exception("Failed to load users.json")
+    return {}
+
+
+def save_users(data):
+    try:
+        with open(USERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        return True
+    except Exception:
+        app.logger.exception("Failed to save users.json")
+        return False
+
+
+@app.route("/signin")
+def signin():
+    return redirect(url_for('login'))
+
+
+@app.route("/login")
+def login():
+    return render_template("login.html")
+
+
+@app.route("/signup")
+def signup():
+    return render_template("signup.html")
+
+
+@app.route("/auth/signup", methods=["POST"])
+def auth_signup():
+    name = (request.form.get("name", "") or "").strip()
+    email = (request.form.get("email", "") or "").strip().lower()
+    password = request.form.get("password", "") or ""
+    password2 = request.form.get("password2", "") or ""
+    if not email or not password:
+        flash("Please provide email and password", "error")
+        return redirect(url_for("signup"))
+    if password != password2:
+        flash("Passwords do not match", "error")
+        return redirect(url_for("signup"))
+    users = load_users()
+    if email in users:
+        flash("Account with that email already exists", "error")
+        return redirect(url_for("signup"))
+    users[email] = {"name": name,
+                    "password_hash": generate_password_hash(password)}
+    save_users(users)
+    session["user"] = {"email": email, "name": name}
+    flash("Account created. You are now signed in.", "success")
+    return redirect(url_for("index"))
+
+
+@app.route("/auth/login", methods=["POST"])
+def auth_login():
+    email = (request.form.get("email", "") or "").strip().lower()
+    password = request.form.get("password", "") or ""
+    users = load_users()
+    user = users.get(email)
+    if not user or not check_password_hash(user.get("password_hash", ""), password):
+        flash("Invalid credentials", "error")
+        return redirect(url_for("login"))
+    session["user"] = {"email": email, "name": user.get("name")}
+    flash("Signed in successfully", "success")
+    return redirect(url_for("index"))
+
+
+@app.route("/logout")
+def logout():
+    session.pop("user", None)
+    flash("Signed out", "success")
+    return redirect(url_for("index"))
 
 
 if __name__ == "__main__":

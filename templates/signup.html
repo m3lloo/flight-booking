@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Create Account — Book Thrift{% endblock %}
+{% block content %}
+
+<div class="auth-page">
+
+    <!-- Left branding panel -->
+    <div class="auth-panel">
+        <div class="auth-panel-inner">
+
+            <div class="auth-panel-body">
+                <h2>Join thousands of<br>Filipino travelers.</h2>
+                <p>Create a free account and start booking flights and hotels across the Philippines today.</p>
+                <div class="auth-perks">
+                    <div class="auth-perk">
+                        <div class="auth-perk-icon">
+                            <i data-lucide="clock" style="width:16px;height:16px;"></i>
+                        </div>
+                        <div>
+                            <strong>Faster Checkout</strong>
+                            <span>Save your details for one-tap booking.</span>
+                        </div>
+                    </div>
+                    <div class="auth-perk">
+                        <div class="auth-perk-icon">
+                            <i data-lucide="bell" style="width:16px;height:16px;"></i>
+                        </div>
+                        <div>
+                            <strong>Price Alerts</strong>
+                            <span>Never miss a sale on your favorite routes.</span>
+                        </div>
+                    </div>
+                    <div class="auth-perk">
+                        <div class="auth-perk-icon">
+                            <i data-lucide="layout-list" style="width:16px;height:16px;"></i>
+                        </div>
+                        <div>
+                            <strong>Booking History</strong>
+                            <span>All your trips in one convenient dashboard.</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="auth-panel-dots"></div>
+        </div>
+    </div>
+
+    <!-- Right form panel -->
+    <div class="auth-form-panel">
+        <div class="auth-form-wrap">
+
+            <div class="auth-form-header">
+                <div class="auth-icon-badge"
+                    style="background:linear-gradient(135deg,var(--green),#059669);box-shadow:0 8px 24px rgba(16,185,129,0.3);">
+                    <i data-lucide="user-plus" style="width:22px;height:22px;"></i>
+                </div>
+                <h1>Create account</h1>
+                <p>Free forever. No credit card required.</p>
+            </div>
+
+            <form method="post" action="{{ url_for('auth_signup') }}" class="auth-form" id="signupForm">
+
+                <div class="auth-field">
+                    <label for="signup_name">Full name</label>
+                    <div class="auth-input-wrap">
+                        <i data-lucide="user" class="auth-input-icon"></i>
+                        <input type="text" id="signup_name" name="name" class="form-input auth-input"
+                            placeholder="Juan Dela Cruz" autocomplete="name" />
+                    </div>
+                </div>
+
+                <div class="auth-field">
+                    <label for="signup_email">Email address</label>
+                    <div class="auth-input-wrap">
+                        <i data-lucide="mail" class="auth-input-icon"></i>
+                        <input type="email" id="signup_email" name="email" class="form-input auth-input"
+                            placeholder="you@email.com" required autocomplete="email" />
+                    </div>
+                </div>
+
+                <div class="auth-field-row">
+                    <div class="auth-field">
+                        <label for="signup_password">Password</label>
+                        <div class="auth-input-wrap">
+                            <i data-lucide="lock" class="auth-input-icon"></i>
+                            <input type="password" id="signup_password" name="password" class="form-input auth-input"
+                                placeholder="Min. 8 characters" required autocomplete="new-password"
+                                oninput="checkPasswordStrength(this.value)" />
+                            <button type="button" class="auth-eye-btn"
+                                onclick="togglePassword('signup_password', this)">
+                                <i data-lucide="eye" style="width:16px;height:16px;"></i>
+                            </button>
+                        </div>
+                        <!-- Password strength bar -->
+                        <div class="pw-strength" id="pwStrength" style="display:none;">
+                            <div class="pw-bar">
+                                <div class="pw-fill" id="pwFill"></div>
+                            </div>
+                            <span id="pwLabel" class="pw-label"></span>
+                        </div>
+                    </div>
+
+                    <div class="auth-field">
+                        <label for="signup_password2">Confirm password</label>
+                        <div class="auth-input-wrap">
+                            <i data-lucide="lock-keyhole" class="auth-input-icon"></i>
+                            <input type="password" id="signup_password2" name="password2" class="form-input auth-input"
+                                placeholder="Repeat password" required autocomplete="new-password" />
+                            <button type="button" class="auth-eye-btn"
+                                onclick="togglePassword('signup_password2', this)">
+                                <i data-lucide="eye" style="width:16px;height:16px;"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-auth-submit"
+                    style="background:linear-gradient(135deg,var(--green),#059669);box-shadow:0 4px 14px rgba(16,185,129,0.35);">
+                    <i data-lucide="user-check"
+                        style="width:16px;height:16px;margin-right:8px;vertical-align:middle;"></i>
+                    Create My Account
+                </button>
+
+                <p class="auth-terms">
+                    By signing up you agree to our
+                    <a href="#">Terms & Conditions</a> and <a href="#">Privacy Policy</a>.
+                </p>
+            </form>
+
+            <div class="auth-divider"><span>or</span></div>
+
+            <div class="auth-switch">
+                Already have an account?
+                <a href="{{ url_for('login') }}">Log in</a>
+            </div>
+
+        </div>
+    </div>
+
+</div>
+
+<script>
+    function togglePassword(fieldId, btn) {
+        const input = document.getElementById(fieldId);
+        const isText = input.type === 'text';
+        input.type = isText ? 'password' : 'text';
+        btn.innerHTML = isText
+            ? '<i data-lucide="eye" style="width:16px;height:16px;"></i>'
+            : '<i data-lucide="eye-off" style="width:16px;height:16px;"></i>';
+        lucide.createIcons();
+    }
+
+    function checkPasswordStrength(val) {
+        const bar = document.getElementById('pwStrength');
+        const fill = document.getElementById('pwFill');
+        const label = document.getElementById('pwLabel');
+        if (!val) { bar.style.display = 'none'; return; }
+        bar.style.display = 'flex';
+        let score = 0;
+        if (val.length >= 8) score++;
+        if (/[A-Z]/.test(val)) score++;
+        if (/[0-9]/.test(val)) score++;
+        if (/[^A-Za-z0-9]/.test(val)) score++;
+        const levels = [
+            { pct: '25%', color: '#EF4444', text: 'Weak' },
+            { pct: '50%', color: '#F59E0B', text: 'Fair' },
+            { pct: '75%', color: '#3B82F6', text: 'Good' },
+            { pct: '100%', color: '#10B981', text: 'Strong' },
+        ];
+        const lvl = levels[Math.max(0, score - 1)];
+        fill.style.width = lvl.pct;
+        fill.style.background = lvl.color;
+        label.textContent = lvl.text;
+        label.style.color = lvl.color;
+    }
+
+    document.getElementById('signupForm').addEventListener('submit', function (e) {
+        const p = document.getElementById('signup_password').value;
+        const p2 = document.getElementById('signup_password2').value;
+        if (p !== p2) {
+            e.preventDefault();
+            alert('Passwords do not match.');
+        } else if (p.length < 8) {
+            e.preventDefault();
+            alert('Password must be at least 8 characters.');
+        }
+    });
+</script>
+
+{% endblock %}
