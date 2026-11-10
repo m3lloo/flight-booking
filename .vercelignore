@@ -1,0 +1,13 @@
+.venv
+.git
+.github
+.pytest_cache
+.ruff_cache
+.vscode
+.hallmark
+**/__pycache__
+**/node_modules
+frontend/dist
+backend/tests
+*.db
+.env
