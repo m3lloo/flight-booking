@@ -1,3 +1,20 @@
+[project]
+name = "pasaje"
+version = "1.0.0"
+description = "Pasaje: flights and stays across Asia (Flask API)."
+requires-python = ">=3.11"
+# Vercel installs from here when a pyproject.toml exists; keep in step with requirements.txt.
+dependencies = [
+    "Flask>=3.0",
+    "Flask-SQLAlchemy>=3.1",
+    "psycopg2-binary>=2.9",
+    "python-dotenv>=1.0",
+    "requests>=2.31",
+]
+
+[tool.uv]
+package = false
+
 [tool.ruff]
 line-length = 110
 target-version = "py311"

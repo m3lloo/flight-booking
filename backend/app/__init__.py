@@ -73,7 +73,13 @@ def _register_guards(app: Flask) -> None:
 
     @app.get("/api/health")
     def health():
-        return jsonify({"status": "ok"})
+        uri = app.config["SQLALCHEMY_DATABASE_URI"]
+        kind = uri.split(":", 1)[0].split("+", 1)[0]
+        body = {"status": "ok", "database": kind, "secretKeyConfigured": bool(os.getenv("FLASK_SECRET_KEY"))}
+        if os.getenv("VERCEL") and kind == "sqlite":
+            body["status"] = "misconfigured"
+            body["problem"] = "POSTGRES_URL is not set, so data is not saved."
+        return jsonify(body)
 
 
 def _register_errors(app: Flask) -> None:

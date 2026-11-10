@@ -12,8 +12,14 @@ log = logging.getLogger(__name__)
 def _database_url() -> str:
     url = os.getenv("POSTGRES_URL") or os.getenv("DATABASE_URL")
     if not url:
-        fallback = os.getenv("SQLITE_FALLBACK", "sqlite:///dev.db")
-        log.warning("No DATABASE_URL set; using %s (development only).", fallback)
+        # Vercel's filesystem is read-only except /tmp, so a relative SQLite path would crash
+        # the function on boot. Start anyway so /api/health can say what is wrong.
+        default = "sqlite:////tmp/dev.db" if os.getenv("VERCEL") else "sqlite:///dev.db"
+        fallback = os.getenv("SQLITE_FALLBACK", default)
+        if os.getenv("VERCEL"):
+            log.error("POSTGRES_URL is not set on Vercel; using a throwaway database at %s.", fallback)
+        else:
+            log.warning("No DATABASE_URL set; using %s (development only).", fallback)
         return fallback
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
