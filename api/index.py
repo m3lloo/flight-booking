@@ -1,10 +1,7 @@
-"""Vercel Python entrypoint: export the WSGI `app` callable.
+"""Vercel serverless entrypoint; the Flask app owns every /api route."""
+import os
+import sys
 
-Vercel's Python builder will detect an exported WSGI callable named
-`app` and serve it. Keep this file minimal to avoid import-time errors.
-"""
-from app import app as _app
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-# Export `app` for the Vercel runtime to consume. Rebind to avoid
-# an 'imported but unused' flake8 error.
-app = _app
+from backend.wsgi import app  # noqa: E402,F401

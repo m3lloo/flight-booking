@@ -1,0 +1,79 @@
+-- Pasaje schema for Supabase (PostgreSQL).
+-- Run on an empty database: paste everything into the SQL editor and run once.
+
+CREATE TABLE "user" (
+    id            SERIAL PRIMARY KEY,
+    email         VARCHAR(200) NOT NULL,
+    name          VARCHAR(200) NOT NULL DEFAULT '',
+    password_hash VARCHAR(255) NOT NULL,
+    created_at    TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc')
+);
+
+CREATE UNIQUE INDEX ix_user_email ON "user" (email);
+
+CREATE TABLE flight (
+    id               SERIAL PRIMARY KEY,
+    flight_number    VARCHAR(10) NOT NULL,
+    airline          VARCHAR(100) NOT NULL,
+    origin           VARCHAR(3) NOT NULL,
+    destination      VARCHAR(3) NOT NULL,
+    origin_city      VARCHAR(100),
+    destination_city VARCHAR(100),
+    departure_time   TIMESTAMP NOT NULL,
+    arrival_time     TIMESTAMP NOT NULL,
+    price            DOUBLE PRECISION NOT NULL,
+    seats_available  INTEGER DEFAULT 100,
+    flight_class     VARCHAR(20) DEFAULT 'Economy',
+    source           VARCHAR(12) NOT NULL DEFAULT 'inventory'
+);
+
+CREATE TABLE hotel (
+    id                SERIAL PRIMARY KEY,
+    name              VARCHAR(200) NOT NULL,
+    city              VARCHAR(100) NOT NULL,
+    country           VARCHAR(100) NOT NULL,
+    stars             INTEGER DEFAULT 3,
+    price_per_night   DOUBLE PRECISION NOT NULL,
+    description       TEXT,
+    amenities         TEXT,
+    rooms_available   INTEGER DEFAULT 20,
+    image_placeholder VARCHAR(50),
+    source            VARCHAR(12) NOT NULL DEFAULT 'inventory'
+);
+
+CREATE TABLE booking (
+    id           SERIAL PRIMARY KEY,
+    reference    VARCHAR(10) NOT NULL UNIQUE,
+    booking_type VARCHAR(20) NOT NULL,
+    flight_id    INTEGER REFERENCES flight (id),
+    hotel_id     INTEGER REFERENCES hotel (id),
+    guest_name   VARCHAR(200) NOT NULL,
+    guest_email  VARCHAR(200) NOT NULL,
+    guest_phone  VARCHAR(30),
+    passengers   INTEGER DEFAULT 1,
+    check_in     DATE,
+    check_out    DATE,
+    total_price  DOUBLE PRECISION NOT NULL,
+    status       VARCHAR(20) DEFAULT 'confirmed',
+    created_at   TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    CONSTRAINT ck_booking_type CHECK (booking_type IN ('flight', 'hotel')),
+    CONSTRAINT ck_booking_one_source CHECK (
+        (flight_id IS NOT NULL AND hotel_id IS NULL)
+        OR (flight_id IS NULL AND hotel_id IS NOT NULL)
+    )
+);
+
+CREATE TABLE amadeus_cache (
+    id         VARCHAR(36) PRIMARY KEY,
+    payload    TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    expires_at TIMESTAMP NOT NULL
+);
+
+-- Keep Supabase's public REST API out of these tables.
+-- The Flask backend connects as the postgres role and is not affected.
+ALTER TABLE "user" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE flight ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hotel ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking ENABLE ROW LEVEL SECURITY;
+ALTER TABLE amadeus_cache ENABLE ROW LEVEL SECURITY;

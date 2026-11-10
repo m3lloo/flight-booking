@@ -1,67 +1,63 @@
-Flight Booking System
-=====================
+# Pasaje
 
-A small, friendly Flask app for searching and booking flights and hotels.
+Search and book flights and hotels across Asia. A Flask JSON API (Python) with a React + TypeScript front end.
 
-Quick start (Windows PowerShell)
---------------------------------
-
-1. Create a virtual environment and activate it:
-
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
+```
+backend/            Flask API
+  app/api/          flights, hotels, bookings, auth blueprints
+  app/services/     Amadeus client, booking transactions, cache, rate limit
+  app/models.py     SQLAlchemy models
+  tests/            pytest
+frontend/           Vite + React + TypeScript
+  src/pages/        one file per route
+  src/components/   Layout, SearchPanel, Air (WebGL background), ui
+  src/styles/       Hallmark "Atelier" tokens, base, components, pages
+  public/photos/    Creative Commons photographs (credited in the footer)
+api/index.py        Vercel serverless entrypoint
+supabase_schema.txt  SQL to create the tables in Supabase
 ```
 
-2. Install runtime dependencies:
+## Run it locally
 
 ```powershell
-pip install -r requirements.txt
-```
-
-3. Copy the example env and add your keys (do NOT commit `.env`):
-
-```powershell
-copy .env.example .env
-# Edit .env and set DATABASE_URL, FLASK_SECRET_KEY, AMADEUS_API_KEY, AMADEUS_API_SECRET
-```
-
-4. Run the app:
-
-```powershell
-python app.py
-```
-
-5. (Optional) Create any missing database tables from the browser:
-
-Visit http://localhost:5000/admin/ensure_tables
-
-How to develop
---------------
-
-- For linting/formatting/testing, install developer tools:
-
-```powershell
+python -m venv .venv; .venv\Scripts\Activate.ps1
 pip install -r dev-requirements.txt
+copy .env.example .env            # add keys if you have them
+python -m flask --app backend.wsgi seed-demo   # sample flights and hotels (SQLite only)
+python -m flask --app backend.wsgi run --port 5000
+
+cd frontend; npm install; npm run dev   # http://localhost:5173, proxies /api to :5000
 ```
 
-- Run `flake8` and `black` before opening PRs.
+Without Amadeus keys the API serves the sample schedules from the database and says so in the UI.
 
-Notes
------
+## Database
 
-- `.gitignore` already ignores `.env` and `.venv`. Do not commit secrets.
-- If you use migrations, add the `migrations/` directory to the repo when ready.
-- If you deploy to a platform that requires a `Procfile`, add one with your startup command.
+`POSTGRES_URL` (or `DATABASE_URL`) selects PostgreSQL. Create the tables by running `supabase_schema.txt`
+in the Supabase SQL editor, or from the command line with `python -m flask --app backend.wsgi reset-db`
+(this drops existing tables). Tables are created automatically only on SQLite. `seed-demo` refuses to
+touch non-SQLite databases unless you pass `--force`.
 
-Troubleshooting
----------------
+## Deploy (Vercel)
 
-- If you see database errors about missing tables, use the admin endpoint above or ensure `DATABASE_URL` is correct.
-- If Amadeus searches fail, check `AMADEUS_API_KEY` and `AMADEUS_API_SECRET` in `.env`.
+`vercel.json` builds `frontend/` and serves the Flask app from `api/index.py`. Set `FLASK_SECRET_KEY`,
+`POSTGRES_URL`, `AMADEUS_API_KEY` and `AMADEUS_API_SECRET`. The Flask app also serves `frontend/dist`
+after `npm run build`, for one-server hosting.
 
-License
--------
+## API
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/flights/search` | `origin, destination, date, passengers, cabin` |
+| POST | `/api/flights/book` | `searchId, offerId, passengers, name, email, phone` |
+| GET | `/api/hotels/search` | `city, checkIn, checkOut, guests` |
+| POST | `/api/hotels/book` | `searchId, offerId, guests, checkIn, checkOut, name, email, phone` |
+| GET | `/api/bookings/<ref>` | only in the browser that booked |
+| POST | `/api/bookings/lookup` | `reference, email` |
+| GET/POST | `/api/auth/me, signup, login, logout` | cookie session |
 
+Writes require the header `X-Requested-With: pasaje` (CSRF guard). Totals are always recomputed on the server.
+
+## Tests
+
+`pytest` for the API, `npm run build` in `frontend/` to type-check the UI. MIT licensed.

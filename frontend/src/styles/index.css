@@ -1,0 +1,11 @@
+/* Hallmark · shape: Bento Grid · genre: editorial · theme: Atelier (deal 1/3, seed flight-hotel-booking-travellers-47e4·0077657f·2026-11-10·r0) · job: book · draw: b8f042
+ * hero: Ledge · nav: search-led bar · footer: mast · imagery: photographs · signature: the booking as a letterpress card on cotton, over a drifting air
+ * axes: light/roman-serif/cool · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · waive 77 · the closing list is the quiet end of a booking page, kept thin on purpose */
+/* Hallmark · waive 83 · the brief asked for photographic backgrounds, so pictures carry more of the page */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, the stay band reuses the search card; kept because the job is two bookings and the second one should be reachable mid-page */
+@import url("./tokens.css");
+@import url("./base.css");
+@import url("./components.css");
+@import url("./pages.css");
+@import url("./controls.css");

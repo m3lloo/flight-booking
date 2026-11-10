@@ -1,22 +1,49 @@
+# Secrets and local config (keep .env.example tracked)
 .env
+.env.*
+!.env.example
+
+# Python
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
-instance/
-
-.vscode/
-.DS_Store
-
-# Virtual environment
+*.py[cod]
+*.egg-info/
+build/
 .venv/
 venv/
+instance/
 
-# Python packaging
-build/
-dist/
-*.egg-info/
-
-# Test and cache
+# Test, lint and type-check caches
 .pytest_cache/
+.ruff_cache/
 .mypy_cache/
+.coverage
+htmlcov/
+
+# Local databases
+*.db
+*.sqlite3
+
+# Frontend
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+npm-debug.log*
+yarn-error.log*
+
+# Deployment
+.vercel/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+
+# Tooling
+.hallmark/
+.claude/

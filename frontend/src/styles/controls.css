@@ -1,0 +1,60 @@
+/* Custom select, combobox and date picker. Same ruled-line language as .field,
+ * with a card-stock popover. Tokens only. */
+
+.cx { position: relative; min-width: 0; }
+.cx-trigger { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); width: 100%; min-width: 0; min-height: 44px; padding: var(--space-xs) 0; border: 0; border-bottom: var(--rule-hair) solid var(--color-ink); border-radius: 0; background: transparent; color: var(--color-ink); font-size: var(--text-md); text-align: left; cursor: pointer; transition: border-color var(--dur-short) var(--ease-out); }
+.cx-input { cursor: text; }
+.cx-trigger:hover, .cx[data-open] .cx-trigger { border-bottom-color: var(--color-accent); }
+.cx-trigger:focus-visible, .cx-input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; border-radius: 1px; }
+.cx-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-placeholder { color: var(--color-pencil); }
+.cx-caret { flex: none; color: var(--color-muted); transition: transform var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
+.cx[data-open] .cx-caret { transform: rotate(180deg); color: var(--color-accent); }
+.cx-combo .cx-caret { display: none; }
+.field.has-error .cx-trigger { border-bottom-color: var(--color-error); }
+
+.cx-menu { position: absolute; z-index: var(--z-dropdown); top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: var(--space-2xs); list-style: none; max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; border-radius: 2px; background: var(--fibre) 0 0 / 220px, linear-gradient(160deg, var(--card-lit), var(--color-card)); box-shadow: var(--shadow-card), inset 1px 1px 0 var(--lit); text-shadow: none; scrollbar-width: thin; scrollbar-color: var(--color-rule) transparent; }
+.cx-menu.is-up { top: auto; bottom: calc(100% + 6px); }
+.cx-option { position: relative; display: flex; align-items: center; gap: var(--space-sm); min-height: 40px; padding: 0 var(--space-sm); border-radius: 1px; font-size: var(--text-sm); color: var(--color-ink); cursor: pointer; isolation: isolate; }
+.cx-option[aria-selected="true"] .cx-label { font-weight: 600; }
+.cx-hl { position: absolute; inset: 0; z-index: -1; border-radius: 1px; background: var(--color-paper-2); box-shadow: inset 2px 0 0 var(--color-accent); }
+.cx-combo .cx-option[data-active] { background: var(--color-paper-2); box-shadow: inset 2px 0 0 var(--color-accent); }
+.cx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-hint { font-size: var(--text-xs); color: var(--color-muted); letter-spacing: 0.04em; }
+.cx-check { flex: none; color: var(--color-accent); }
+
+/* Calendar */
+.cx-cal { right: auto; width: 20rem; max-width: calc(100vw - 2rem); max-height: none; overflow: visible; padding: var(--space-md); }
+.cx-cal.is-right { left: auto; right: 0; }
+.cal-head { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; margin-bottom: var(--space-sm); }
+.cal-title { overflow: hidden; text-align: center; font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--serif-small); }
+.cal-title > span { display: inline-block; }
+.cal-nav { width: 36px; height: 36px; display: grid; place-items: center; border: var(--rule-hair) solid var(--color-rule); border-radius: 50%; background: transparent; color: var(--color-ink); cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+.cal-nav:hover:not(:disabled) { background: var(--color-ink); color: var(--color-paper); }
+.cal-nav:active:not(:disabled) { transform: scale(0.92); }
+.cal-nav:disabled { opacity: 0.3; cursor: not-allowed; }
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.cal-week { margin-bottom: var(--space-2xs); border-bottom: var(--rule-hair) solid var(--color-card-edge); padding-bottom: var(--space-2xs); }
+.cal-week span { text-align: center; font-size: var(--text-xs); color: var(--color-muted); letter-spacing: 0.06em; }
+.cal-grid { row-gap: 2px; padding-top: var(--space-2xs); }
+.cal-day { position: relative; height: 38px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--color-ink); font-size: var(--text-sm); font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+.cal-day:hover:not(:disabled):not([aria-selected="true"]) { background: var(--color-paper-3); }
+.cal-day:active:not(:disabled) { transform: scale(0.92); }
+.cal-day:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.cal-day:disabled { color: var(--color-pencil); opacity: 0.45; cursor: not-allowed; text-decoration: line-through; text-decoration-thickness: 1px; }
+.cal-day[aria-current="date"]:not([aria-selected="true"]) { box-shadow: inset 0 0 0 1px var(--color-accent); }
+.cal-day[aria-selected="true"] { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
+.cal-foot { display: flex; justify-content: space-between; margin-top: var(--space-sm); padding-top: var(--space-xs); border-top: var(--rule-hair) solid var(--color-card-edge); }
+.cal-link { min-height: 32px; padding: 0 var(--space-2xs); border: 0; background: none; color: var(--color-accent); font-size: var(--text-sm); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.cal-link:disabled { opacity: 0.4; cursor: not-allowed; text-decoration: none; }
+.cal-link:hover:not(:disabled) { color: var(--color-ink); }
+
+/* Compact variant for the sort bar */
+.filter .cx { min-width: 11rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-caret, .cal-day, .cal-nav { transition: none; }
+}
+
+/* Split-text clip boxes must not shave descenders (g, j, p, y). */
+[data-split] span { padding-block: 0 0.16em; margin-block: 0 -0.16em; }
