@@ -56,18 +56,38 @@ class Config:
     )
     PERMANENT_SESSION_LIFETIME = 60 * 60 * 24 * 14
 
-    AMADEUS_API_KEY = os.getenv("AMADEUS_API_KEY", "")
-    AMADEUS_API_SECRET = os.getenv("AMADEUS_API_SECRET", "")
-    AMADEUS_BASE_URL = os.getenv("AMADEUS_BASE_URL", "https://test.api.amadeus.com")
-    AMADEUS_CURRENCY = os.getenv("AMADEUS_CURRENCY", "PHP")
+    CURRENCY = os.getenv("CURRENCY", "PHP")
 
     OFFER_CACHE_TTL = int(os.getenv("OFFER_CACHE_TTL", str(20 * 60)))
+
+    # Payments: only "sandbox" exists. It accepts published test cards and never stores card data.
+    PAYMENT_MODE = os.getenv("PAYMENT_MODE", "sandbox")
+
+    # Email. Without SMTP_HOST, messages are logged and recorded as skipped.
+    SMTP_HOST = os.getenv("SMTP_HOST", "")
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER = os.getenv("SMTP_USER", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_STARTTLS = os.getenv("SMTP_STARTTLS", "1") != "0"
+    MAIL_FROM = os.getenv("MAIL_FROM", "Pasaje <no-reply@localhost>")
+    # Public site address, used in email links (falls back to the request host).
+    PUBLIC_URL = os.getenv("PUBLIC_URL", "")
+
+    # Flight times have no zone; "now" is UTC shifted by this many hours when comparing to them.
+    LOCAL_UTC_OFFSET_HOURS = int(os.getenv("LOCAL_UTC_OFFSET_HOURS", "8"))
+
+    # Accounts with these emails are administrators, in addition to users with role 'admin'.
+    ADMIN_EMAILS = frozenset(
+        e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()
+    )
+    # Shared secret for /api/cron/*. Vercel Cron sends it as a bearer token when CRON_SECRET is set.
+    CRON_SECRET = os.getenv("CRON_SECRET", "")
 
     RATE_LIMIT_MAX = int(os.getenv("RATE_LIMIT_MAX", "30"))
     RATE_LIMIT_PERIOD = int(os.getenv("RATE_LIMIT_PERIOD", "60"))
 
     # None means "decide from the final database URL" (on for SQLite only).
-    # Real databases are managed with `flask db upgrade`.
+    # Real databases are set up by running supabase_schema.txt.
     AUTO_CREATE_TABLES = (os.getenv("AUTO_CREATE_TABLES") == "1") if os.getenv("AUTO_CREATE_TABLES") else None
     FRONTEND_DIST = os.getenv(
         "FRONTEND_DIST",

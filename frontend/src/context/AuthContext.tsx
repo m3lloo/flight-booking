@@ -8,6 +8,8 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Replace the signed-in user, e.g. after a profile change. */
+  setUser: (user: User | null) => void;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -35,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ user, ready, signIn, signUp, signOut }), [user, ready, signIn, signUp, signOut]);
+  const value = useMemo(() => ({ user, ready, signIn, signUp, signOut, setUser }), [user, ready, signIn, signUp, signOut]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -16,8 +16,6 @@ def client(tmp_path):
         {
             "TESTING": True,
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 't.db'}",
-            "AMADEUS_API_KEY": "",
-            "AMADEUS_API_SECRET": "",
             "RATE_LIMIT_MAX": 1000,
         }
     )

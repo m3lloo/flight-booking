@@ -1,80 +1,36 @@
+import { useMoney } from "../context/Prefs";
 import type { Booking } from "../api/types";
-import { day, money, plural, time } from "../lib/format";
+import { bookingTitle, bookingWhen, KIND_LABEL } from "./booking/helpers";
+import { KindIcon, StatusChip } from "./booking/parts";
 
-/** A booking rendered as a boarding card: reference first, details ruled beneath. */
-export function BookingCard({ booking }: { booking: Booking }) {
-  const it = booking.item;
-  const flight = booking.type === "flight";
+/** The compact summary of a booking: type, title, dates, status and total. */
+export function BookingCard({ booking, headingLevel = 2 }: { booking: Booking; headingLevel?: 2 | 3 }) {
+  const money = useMoney();
+  const H = `h${headingLevel}` as "h2" | "h3";
+  const when = bookingWhen(booking);
+  const closed = booking.status === "cancelled" || booking.status === "expired";
   return (
-    <article className="stock pass" aria-label={`Booking ${booking.reference}`}>
+    <article className="stock pass ac-card" aria-label={`Booking ${booking.reference}`}>
+      <div className="ac-card-top">
+        <span className="ac-card-kind">
+          <KindIcon kind={booking.type} /> {KIND_LABEL[booking.type]}
+        </span>
+        <StatusChip status={booking.status} />
+      </div>
       <p className="muted">Booking reference</p>
-      <p className="pass-ref num" aria-label={booking.reference.split("").join(" ")}>
+      <p className="pass-ref num ac-ref" aria-label={booking.reference.split("").join(" ")}>
         {booking.reference}
       </p>
-      <p className="pass-status">{booking.status === "confirmed" ? "Confirmed" : booking.status}</p>
-
+      <H className="ac-card-title">{bookingTitle(booking)}</H>
+      {when ? <p className="muted">{when}</p> : null}
       <dl className="summary">
-        {flight && it ? (
-          <>
-            <div>
-              <dt>Route</dt>
-              <dd>
-                {it.originCity} to {it.destinationCity}
-              </dd>
-            </div>
-            <div>
-              <dt>Flight</dt>
-              <dd>{it.flightNumber}</dd>
-            </div>
-            {it.departureTime ? (
-              <div>
-                <dt>Departs</dt>
-                <dd>
-                  {day(it.departureTime, true)}, {time(it.departureTime)}
-                </dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>Travellers</dt>
-              <dd>{plural(booking.passengers, "traveller")}</dd>
-            </div>
-          </>
-        ) : null}
-        {!flight && it ? (
-          <>
-            <div>
-              <dt>Hotel</dt>
-              <dd>{it.name}</dd>
-            </div>
-            <div>
-              <dt>Where</dt>
-              <dd>{[it.city, it.country].filter(Boolean).join(", ")}</dd>
-            </div>
-            {booking.checkIn && booking.checkOut ? (
-              <div>
-                <dt>Stay</dt>
-                <dd>
-                  {day(booking.checkIn)} to {day(booking.checkOut)}
-                </dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>Guests</dt>
-              <dd>{plural(booking.passengers, "guest")}</dd>
-            </div>
-          </>
-        ) : null}
         <div>
-          <dt>Name</dt>
+          <dt>Booked by</dt>
           <dd>{booking.guestName}</dd>
         </div>
-        <div>
-          <dt>Email</dt>
-          <dd>{booking.guestEmail}</dd>
-        </div>
         <div className="summary-total">
-          <dt>Total</dt>
-          <dd className="num">{money(booking.totalPrice)}</dd>
+          <dt>{closed ? "Total, now closed" : "Total"}</dt>
+          <dd className="num">{money(booking.totalPrice, booking.currency)}</dd>
         </div>
       </dl>
     </article>

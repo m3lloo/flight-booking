@@ -7,9 +7,10 @@ import click
 from flask import Flask
 
 from .extensions import db
-from .models import Flight, Hotel
+from .models import Flight, Hotel, User
+from .services.seed import seed_catalogue
 
-# Sample schedule used only for local development. Real fares come from Amadeus.
+# Sample schedule used only for local development.
 ROUTES = [
     ("MNL", "Manila", "CEB", "Cebu", 85, "Pacific Air", "PX", 2450),
     ("CEB", "Cebu", "MNL", "Manila", 85, "Pacific Air", "PX", 2450),
@@ -19,6 +20,13 @@ ROUTES = [
     ("MNL", "Manila", "NRT", "Tokyo", 265, "Pacific Air", "PX", 14800),
     ("MNL", "Manila", "KUL", "Kuala Lumpur", 230, "Island Wings", "IW", 5200),
     ("MNL", "Manila", "BKK", "Bangkok", 220, "Pacific Air", "PX", 6400),
+    # Return legs, so round trips work on the sample data.
+    ("DVO", "Davao", "MNL", "Manila", 115, "Island Wings", "IW", 3100),
+    ("SIN", "Singapore", "MNL", "Manila", 215, "Pacific Air", "PX", 6900),
+    ("HKG", "Hong Kong", "MNL", "Manila", 130, "Island Wings", "IW", 5600),
+    ("NRT", "Tokyo", "MNL", "Manila", 265, "Pacific Air", "PX", 14800),
+    ("KUL", "Kuala Lumpur", "MNL", "Manila", 230, "Island Wings", "IW", 5200),
+    ("BKK", "Bangkok", "MNL", "Manila", 220, "Pacific Air", "PX", 6400),
 ]
 HOTELS = [
     ("Marina Lantern", "Singapore", "Singapore", 4, 5400, "Rooftop pool, breakfast, late checkout"),
@@ -57,6 +65,45 @@ def register_cli(app: Flask) -> None:
                     conn.execute(text(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY'))
         click.echo("Fresh schema created: " + ", ".join(sorted(db.metadata.tables)))
 
+    @app.cli.command("seed-catalogue")
+    def seed_catalogue_cmd():
+        """Add missing add-ons, promo codes, cars and tours. Existing rows are left alone."""
+        added = seed_catalogue()
+        click.echo("Added: " + ", ".join(f"{n} {k}" for k, n in added.items()))
+
+    @app.cli.command("export-seed-sql")
+    def export_seed_sql():
+        """Print the catalogue as idempotent SQL (for supabase_schema.txt)."""
+        from .seed_sql import seed_sql
+
+        click.echo(seed_sql())
+
+    @app.cli.command("make-admin")
+    @click.argument("email")
+    @click.option("--revoke", is_flag=True, help="Remove admin access instead.")
+    def make_admin(email: str, revoke: bool):
+        """Give (or take away) administrator access for an existing account."""
+        user = User.query.filter_by(email=email.strip().lower()).first()
+        if user is None:
+            raise click.ClickException(f"No account for {email}. Sign up first.")
+        user.role = "user" if revoke else "admin"
+        db.session.commit()
+        click.echo(f"{user.email} is now {user.role}.")
+
+    @app.cli.command("check-alerts")
+    def check_alerts_cmd():
+        """Re-run saved price alerts and email travellers whose target was reached."""
+        from .services import alerts
+
+        click.echo(str(alerts.check_all()))
+
+    @app.cli.command("expire-pending")
+    def expire_pending_cmd():
+        """Release stock held by unpaid bookings past their deadline."""
+        from .services import checkout
+
+        click.echo(f"Expired {checkout.expire_pending()} bookings.")
+
     @app.cli.command("seed-demo")
     @click.option("--days", default=30, show_default=True)
     @click.option("--force", is_flag=True, help="Allow seeding a non-SQLite database.")
@@ -66,6 +113,7 @@ def register_cli(app: Flask) -> None:
             raise click.ClickException(
                 "Refusing to add sample data to a non-SQLite database. Pass --force if you mean it."
             )
+        seed_catalogue()
         if Flight.query.filter_by(source="inventory").count() or Hotel.query.filter_by(source="inventory").count():
             click.echo("Inventory already present; nothing to do.")
             return
@@ -102,4 +150,4 @@ def register_cli(app: Flask) -> None:
                 )
             )
         db.session.commit()
-        click.echo("Sample flights and hotels loaded.")
+        click.echo("Sample flights, hotels, cars, tours and add-ons loaded.")

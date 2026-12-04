@@ -1,7 +1,7 @@
 import { animate, splitText, stagger } from "animejs";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useRef, type ElementType } from "react";
-import { money } from "./format";
+import { useMoney } from "../context/Prefs";
 
 /**
  * anime.js handles the choreography that Motion is not for: text splitting,
@@ -41,6 +41,7 @@ export function SplitReveal({ as: Tag = "h1", children, className = "" }: { as?:
 export function CountUp({ value, currency = "PHP", className = "", delay = 0 }: { value: number; currency?: string; className?: string; delay?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const reduce = useReducedMotion();
+  const money = useMoney();
 
   useEffect(() => {
     const el = ref.current;
@@ -64,7 +65,7 @@ export function CountUp({ value, currency = "PHP", className = "", delay = 0 }: 
       anim.revert();
       el.textContent = money(value, currency);
     };
-  }, [value, currency, delay, reduce]);
+  }, [value, currency, delay, reduce, money]);
 
   return (
     <span ref={ref} className={className} aria-label={money(value, currency)}>

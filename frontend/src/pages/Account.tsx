@@ -1,118 +1,72 @@
-import { Airplane, Bed, MagnifyingGlass, SignOut, X } from "@phosphor-icons/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
-import { api } from "../api/client";
-import type { Booking } from "../api/types";
+import { Gauge, MagnifyingGlass, SignOut } from "@phosphor-icons/react";
+import { useCallback, useEffect, useState } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { api, ApiError } from "../api/client";
+import type { Booking, User } from "../api/types";
+import { Alerts } from "../components/account/Alerts";
+import { LoyaltyCard } from "../components/account/LoyaltyCard";
+import { Profile } from "../components/account/Profile";
+import { SavedSearches } from "../components/account/SavedSearches";
+import { Trips } from "../components/account/Trips";
+import { useLoad } from "../components/account/useLoad";
 import { SearchPanel } from "../components/SearchPanel";
 import { Button, LinkButton, Reveal, useTitle } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
-import { CountUp } from "../lib/anim";
-import { day, money, plural, time } from "../lib/format";
-import { loadTrips, removeTrip } from "../lib/trips";
+import { clearTrips, loadTrips } from "../lib/trips";
 
 function greeting(): string {
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-type TripState = { reference: string; email: string; booking?: Booking; missing?: boolean };
+/** Trips for the signed-in account. Bookings kept in this browser by older versions are claimed once. */
+function useTrips(user: User | null) {
+  const [trips, setTrips] = useState<Booking[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const userId = user?.id ?? null;
 
-function TripRow({ trip, index, onRemove }: { trip: TripState; index: number; onRemove: () => void }) {
-  const reduce = useReducedMotion();
-  const b = trip.booking;
-  const flight = b?.type === "flight";
-  const it = b?.item;
-  const title = !b
-    ? trip.reference
-    : flight
-      ? `${it?.originCity ?? it?.origin ?? "Flight"} to ${it?.destinationCity ?? it?.destination ?? ""}`.trim()
-      : (it?.name ?? "Hotel stay");
-  const when = !b
-    ? ""
-    : flight
-      ? it?.departureTime
-        ? `${day(it.departureTime, true)}, ${time(it.departureTime)}`
-        : ""
-      : b.checkIn && b.checkOut
-        ? `${day(b.checkIn)} to ${day(b.checkOut)}`
-        : "";
-  const who = !b ? "" : flight ? plural(b.passengers, "traveller") : plural(b.passengers, "guest");
+  useEffect(() => {
+    if (userId === null) return;
+    let live = true;
+    setError(null);
+    (async () => {
+      const saved = loadTrips(userId);
+      if (saved.length) {
+        await Promise.all(saved.map((s) => api.claim(s.reference, s.email).catch(() => undefined)));
+        clearTrips(userId);
+      }
+      const r = await api.trips();
+      if (live) setTrips(r.trips);
+    })().catch((e: unknown) => {
+      if (live) setError(e instanceof ApiError ? e.message : "Could not load your trips. Check your connection.");
+    });
+    return () => {
+      live = false;
+    };
+  }, [userId, attempt]);
 
-  return (
-    <motion.li
-      layout={!reduce}
-      className="trip"
-      initial={reduce ? false : { opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={reduce ? { opacity: 0 } : { opacity: 0, x: -24 }}
-      transition={{ duration: 0.35, delay: Math.min(index, 6) * 0.05, ease: [0.16, 1, 0.3, 1] }}
-    >
-      <span className="trip-icon" aria-hidden="true">
-        {flight ? <Airplane size={20} weight="regular" /> : <Bed size={20} weight="regular" />}
-      </span>
-      <div className="trip-main">
-        <p className="trip-title">
-          {b ? (
-            <Link to={`/booking/${b.reference}`} state={{ booking: b }} className="trip-link">
-              {title}
-            </Link>
-          ) : (
-            title
-          )}
-        </p>
-        <p className="muted">
-          {trip.missing ? "We could not load this booking. It may have been removed." : [when, who].filter(Boolean).join(", ")}
-        </p>
-      </div>
-      <div className="trip-side">
-        {b ? (
-          <p className="trip-price num">
-            <CountUp value={b.totalPrice} />
-          </p>
-        ) : null}
-        <p className="muted num">{trip.reference}</p>
-      </div>
-      <button type="button" className="trip-remove" onClick={onRemove} aria-label={`Remove booking ${trip.reference} from my trips`}>
-        <X size={14} weight="bold" aria-hidden="true" />
-      </button>
-    </motion.li>
-  );
+  return { trips, error, retry: useCallback(() => setAttempt((n) => n + 1), []) };
 }
 
 export default function Account() {
   useTitle("My trips");
-  const { user, ready, signOut } = useAuth();
+  const { user, ready, signOut, setUser } = useAuth();
   const navigate = useNavigate();
-  const [trips, setTrips] = useState<TripState[] | null>(null);
+  const [renamed, setRenamed] = useState<string | null>(null);
+  const enabled = Boolean(user);
 
-  useEffect(() => {
-    if (!user) return;
-    const saved = loadTrips(user.id);
-    if (!saved.length) {
-      setTrips([]);
-      return;
-    }
-    let live = true;
-    Promise.all(
-      saved.map((s) =>
-        api
-          .lookup(s.reference, s.email)
-          .then((booking): TripState => ({ ...s, booking }))
-          .catch((): TripState => ({ ...s, missing: true })),
-      ),
-    ).then((list) => live && setTrips(list));
-    return () => {
-      live = false;
-    };
-  }, [user]);
+  const { trips, error: tripsError, retry: retryTrips } = useTrips(user);
+  const loyalty = useLoad(() => api.loyalty(), enabled);
+  const searches = useLoad(async () => (await api.savedSearches()).searches, enabled);
+  const alerts = useLoad(async () => (await api.alerts()).alerts, enabled);
 
   if (!ready) return <div className="container page" aria-busy="true" />;
   if (!user) return <Navigate to="/login" replace />;
 
-  const first = (user.name || user.email.split("@")[0]).split(" ")[0];
-  const found = (trips ?? []).filter((t) => t.booking);
-  const spent = found.reduce((n, t) => n + (t.booking?.totalPrice ?? 0), 0);
+  const shown = renamed ?? user.name;
+  const first = (shown || user.email.split("@")[0]).split(" ")[0];
+  const upcoming = (trips ?? []).filter((t) => t.status === "confirmed" || t.status === "pending").length;
 
   return (
     <div className="container page account">
@@ -123,12 +77,12 @@ export default function Account() {
         </Reveal>
         <dl className="account-stats">
           <div>
-            <dt>Trips kept</dt>
-            <dd className="num">{trips ? found.length : "-"}</dd>
+            <dt>Active bookings</dt>
+            <dd className="num">{trips ? upcoming : "-"}</dd>
           </div>
           <div>
-            <dt>Booked in total</dt>
-            <dd className="num">{trips ? money(spent) : "-"}</dd>
+            <dt>Points</dt>
+            <dd className="num">{loyalty.data ? loyalty.data.balance.toLocaleString("en-PH") : "-"}</dd>
           </div>
         </dl>
       </header>
@@ -138,68 +92,37 @@ export default function Account() {
       </Reveal>
 
       <div className="account-grid">
-        <section aria-labelledby="trips-h">
-          <h2 id="trips-h" className="account-h">
-            Your trips
-          </h2>
-          {trips === null ? (
-            <div className="stock trips" aria-busy="true">
-              {[0, 1].map((i) => (
-                <div key={i} className="trip skeleton">
-                  <span className="sk sk-m" />
-                  <span className="sk sk-s" />
-                </div>
-              ))}
-            </div>
-          ) : trips.length === 0 ? (
-            <div className="empty stock">
-              <h3>No trips yet</h3>
-              <p>Bookings you make while signed in appear here. Already have a reference? Look it up with your email.</p>
-              <div className="actions">
-                <LinkButton to="/flights" variant="primary">
-                  Search flights
-                </LinkButton>
-                <LinkButton to="/lookup" variant="quiet">
-                  Find a booking
-                </LinkButton>
-              </div>
-            </div>
-          ) : (
-            <ul className="stock trips">
-              <AnimatePresence initial={false}>
-                {trips.map((t, i) => (
-                  <TripRow
-                    key={t.reference}
-                    trip={t}
-                    index={i}
-                    onRemove={() => {
-                      removeTrip(user.id, t.reference);
-                      setTrips((list) => (list ?? []).filter((x) => x.reference !== t.reference));
-                    }}
-                  />
-                ))}
-              </AnimatePresence>
-            </ul>
-          )}
-        </section>
+        <div className="ac-stack">
+          <Trips trips={trips} error={tripsError} onRetry={retryTrips} />
+          <SavedSearches
+            items={searches.data}
+            error={searches.error}
+            onRetry={searches.reload}
+            onDeleted={(id) => searches.setData((l) => (l ?? []).filter((s) => s.id !== id))}
+          />
+          <Alerts
+            items={alerts.data}
+            error={alerts.error}
+            onRetry={alerts.reload}
+            onChange={(a) => alerts.setData((l) => (l ?? []).map((x) => (x.id === a.id ? a : x)))}
+            onDeleted={(id) => alerts.setData((l) => (l ?? []).filter((a) => a.id !== id))}
+          />
+        </div>
 
-        <aside className="account-side" aria-label="Account">
-          <div className="stock account-card">
-            <h2 className="account-h">Your details</h2>
-            <dl className="summary">
-              <div>
-                <dt>Name</dt>
-                <dd>{user.name || "Not set"}</dd>
-              </div>
-              <div>
-                <dt>Email</dt>
-                <dd>{user.email}</dd>
-              </div>
-            </dl>
+        <aside className="ac-stack ac-side" aria-label="Account">
+          <LoyaltyCard data={loyalty.data} error={loyalty.error} onRetry={loyalty.reload} />
+          <Profile user={{ ...user, name: shown }} onUpdated={(u) => { setRenamed(u.name); setUser(u); }} />
+          <div className="stock ac-panel">
+            <h2 className="account-h">More</h2>
             <div className="account-links">
               <LinkButton to="/lookup" variant="quiet" className="btn-small">
                 <MagnifyingGlass size={16} aria-hidden="true" /> Find a booking
               </LinkButton>
+              {user.isAdmin ? (
+                <LinkButton to="/admin" variant="quiet" className="btn-small">
+                  <Gauge size={16} aria-hidden="true" /> Admin
+                </LinkButton>
+              ) : null}
               <Button variant="quiet" className="btn-small" onClick={() => signOut().then(() => navigate("/"))}>
                 <SignOut size={16} aria-hidden="true" /> Sign out
               </Button>

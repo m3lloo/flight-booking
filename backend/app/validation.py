@@ -72,3 +72,10 @@ def json_body() -> dict:
     if not isinstance(data, dict):
         raise ApiError("Expected a JSON object body")
     return data
+
+
+def optional_json() -> dict:
+    """Like json_body, but an empty body is fine (for action endpoints such as cancel)."""
+    if not request.get_data():
+        return {}
+    return json_body()

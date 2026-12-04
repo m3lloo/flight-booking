@@ -8,7 +8,7 @@ from ..errors import ApiError
 from ..extensions import db
 from ..models import User
 from ..validation import EMAIL, json_body
-from ._shared import enforce_rate_limit
+from ._shared import claim_session_bookings, current_user, enforce_rate_limit, require_user, user_dict
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -16,15 +16,10 @@ bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 _DUMMY_HASH = generate_password_hash("not-a-real-password")
 
 
-def _current() -> User | None:
-    uid = session.get("user_id")
-    return db.session.get(User, uid) if uid else None
-
-
 @bp.get("/me")
 def me():
-    user = _current()
-    return jsonify({"user": user.to_dict() if user else None})
+    user = current_user()
+    return jsonify({"user": user_dict(user) if user else None})
 
 
 @bp.post("/signup")
@@ -55,7 +50,8 @@ def signup():
         ) from None
     session["user_id"] = user.id
     session.permanent = True
-    return jsonify({"user": user.to_dict()}), 201
+    claim_session_bookings(user)
+    return jsonify({"user": user_dict(user)}), 201
 
 
 @bp.post("/login")
@@ -70,10 +66,30 @@ def login():
         raise ApiError("Email or password is incorrect", 401, "invalid_credentials")
     session["user_id"] = user.id
     session.permanent = True
-    return jsonify({"user": user.to_dict()})
+    claim_session_bookings(user)
+    return jsonify({"user": user_dict(user)})
 
 
 @bp.post("/logout")
 def logout():
     session.pop("user_id", None)
     return jsonify({"user": None})
+
+
+@bp.patch("/profile")
+def update_profile():
+    """Change the display name and, with the current password, the password."""
+    enforce_rate_limit("auth", 10)
+    user = require_user()
+    data = json_body()
+    if "name" in data:
+        user.name = str(data["name"] or "").strip()[:200]
+    new_password = str(data.get("newPassword") or "")
+    if new_password:
+        if not check_password_hash(user.password_hash, str(data.get("currentPassword") or "")):
+            raise ApiError("Your current password is incorrect", 401, "invalid_credentials", fields={"currentPassword": "wrong"})
+        if len(new_password) < 8:
+            raise ApiError("Use at least 8 characters", fields={"newPassword": "Use at least 8 characters"})
+        user.password_hash = generate_password_hash(new_password)
+    db.session.commit()
+    return jsonify({"user": user_dict(user)})

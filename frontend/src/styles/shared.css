@@ -1,0 +1,34 @@
+/* Shared pieces used by more than one feature: dialog, rating stars. Tokens only. */
+
+/* ── Dialog ────────────────────────────────────────── */
+.dialog-backdrop { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--space-md); background: oklch(19% 0.024 52 / 0.5); overflow-y: auto; }
+.dialog { position: relative; width: 100%; max-height: calc(100dvh - 2 * var(--space-md)); display: flex; flex-direction: column; outline: none; }
+.dialog-sm { max-width: 28rem; }
+.dialog-md { max-width: 40rem; }
+.dialog-lg { max-width: 58rem; }
+.dialog-head { display: flex; justify-content: space-between; align-items: start; gap: var(--space-md); padding: var(--space-lg) var(--space-lg) var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.dialog-title { margin: 0; font-family: var(--font-display); font-weight: var(--serif-small); font-size: var(--text-xl); letter-spacing: var(--tracking-display); }
+.dialog-close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: var(--rule-hair) solid var(--color-rule); border-radius: 50%; background: transparent; color: var(--color-ink); cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
+.dialog-close:hover { background: var(--color-ink); color: var(--color-paper); }
+.dialog-close:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.dialog-body { padding: var(--space-lg); overflow-y: auto; min-height: 0; }
+.dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-sm); padding: var(--space-md) var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); }
+@media (max-width: 40rem) {
+  .dialog-backdrop { align-items: end; padding: 0; }
+  .dialog { max-height: 92dvh; border-radius: 2px 2px 0 0; }
+  .dialog-head, .dialog-body, .dialog-foot { padding-inline: var(--space-md); }
+}
+
+/* ── Rating stars ──────────────────────────────────── */
+.rating-stars { display: inline-flex; gap: 2px; vertical-align: middle; }
+.rating-star-off { fill: var(--color-paper-3); }
+.rating-star-on { fill: var(--stain-3); }
+.star-input { border: 0; margin: 0; padding: 0; min-width: 0; }
+.star-input legend { padding: 0; margin-bottom: var(--space-2xs); font-size: var(--text-sm); color: var(--color-muted); }
+.star-input-row { display: inline-flex; gap: var(--space-2xs); }
+.star-input label { position: relative; display: grid; place-items: center; width: 40px; height: 40px; cursor: pointer; }
+.star-input input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.star-input svg { fill: var(--color-paper-3); stroke: var(--color-pencil); stroke-width: 0.8; transition: fill var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+.star-input label.is-on svg, .star-input label:hover svg { fill: var(--stain-3); }
+.star-input label:active svg { transform: scale(0.9); }
+.star-input label:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }

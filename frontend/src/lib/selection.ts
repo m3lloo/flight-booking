@@ -1,8 +1,21 @@
-import type { FlightOffer, FlightQuery, HotelOffer, HotelQuery } from "../api/types";
+import type { CarOffer, CarQuery, FlightOffer, FlightQuery, HotelOffer, HotelQuery, TourOffer, TourQuery } from "../api/types";
 
+/**
+ * What the traveller picked on a results page, handed to the checkout page through sessionStorage.
+ * Each results page saves one of these and navigates to its checkout route; the checkout page reads it.
+ */
 export type Selection =
-  | { kind: "flight"; offer: FlightOffer; searchId: string; query: FlightQuery }
-  | { kind: "hotel"; offer: HotelOffer; searchId: string; query: HotelQuery };
+  | {
+      kind: "flight";
+      offer: FlightOffer;
+      /** Set for a round trip once the return flight is chosen. */
+      returnOffer?: FlightOffer | null;
+      searchId: string;
+      query: FlightQuery;
+    }
+  | { kind: "hotel"; offer: HotelOffer; searchId: string; query: HotelQuery }
+  | { kind: "car"; offer: CarOffer; searchId: string; query: CarQuery }
+  | { kind: "tour"; offer: TourOffer; searchId: string; query: TourQuery };
 
 const KEY = "pasaje:selection";
 
@@ -23,3 +36,19 @@ export function loadSelection<K extends Selection["kind"]>(kind: K): Extract<Sel
     return null;
   }
 }
+
+export function clearSelection(): void {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Where each kind of selection is booked. */
+export const checkoutPath: Record<Selection["kind"], string> = {
+  flight: "/flights/book",
+  hotel: "/hotels/book",
+  car: "/cars/book",
+  tour: "/tours/book",
+};

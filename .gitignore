@@ -45,5 +45,4 @@ desktop.ini
 *.log
 
 # Tooling
-.hallmark/
 .claude/

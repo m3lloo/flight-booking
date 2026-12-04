@@ -1,48 +1,21 @@
 from __future__ import annotations
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, jsonify, request
+from sqlalchemy import func
 
 from ..errors import ApiError
 from ..extensions import db
-from ..models import Hotel
-from ..services import bookings, cache
-from ..services.amadeus import AmadeusError, map_hotel_offers
-from ..validation import IATA, guest_details, json_body, parse_date, parse_int
-from ._shared import (
-    amadeus_client,
-    amadeus_configured,
-    enforce_rate_limit,
-    find_offer,
-    remember_booking,
-)
+from ..models import Hotel, Review
+from ..services import cache, search
+from ..validation import json_body, parse_date, parse_int
+from ._shared import enforce_rate_limit
+from .checkout import place_from_payload
 
 bp = Blueprint("hotels", __name__, url_prefix="/api/hotels")
 
 
-def _inventory(city: str, currency: str) -> list[dict]:
-    query = db.session.query(Hotel).filter(Hotel.source == "inventory", Hotel.rooms_available >= 1)
-    if city:
-        pattern = "%" + city.replace("%", "").replace("_", "") + "%"
-        query = query.filter(Hotel.city.ilike(pattern))
-    return [
-        {
-            **h.to_dict(),
-            "id": f"i{h.id}",
-            "dbId": h.id,
-            "kind": "hotel",
-            "source": "inventory",
-            "pricePerNight": h.price_per_night,
-            "currency": currency,
-            "description": h.description or "",
-            "amenities": h.amenity_list(),
-            "roomsAvailable": h.rooms_available,
-        }
-        for h in query.order_by(Hotel.price_per_night).limit(60)
-    ]
-
-
 @bp.get("/search")
-def search():
+def search_hotels():
     enforce_rate_limit("search")
     city = (request.args.get("city") or "").strip()[:100]
     if not city:
@@ -52,20 +25,9 @@ def search():
     if check_out <= check_in:
         raise ApiError("Check-out must be after check-in", fields={"checkOut": "order"})
     guests = parse_int(request.args.get("guests"), "guests", 1, 9, default=1)
+    rooms = parse_int(request.args.get("rooms"), "rooms", 1, 5, default=1)
 
-    currency = current_app.config["AMADEUS_CURRENCY"]
-    offers: list[dict] = []
-    notice = None
-    if amadeus_configured() and IATA.match(city.upper()):
-        try:
-            offers = map_hotel_offers(amadeus_client().search_hotels(city.upper()), currency)
-        except AmadeusError:
-            notice = "Live rates are unavailable right now."
-    if not offers:
-        offers = _inventory(city, currency)
-        if offers and notice is None and not amadeus_configured():
-            notice = "Live rates are not connected; showing sample stays."
-
+    offers, notice = search.search_hotels(city, check_in, check_out, guests, rooms)
     return jsonify(
         {
             "searchId": cache.save(offers),
@@ -76,21 +38,56 @@ def search():
                 "checkIn": check_in.isoformat(),
                 "checkOut": check_out.isoformat(),
                 "guests": guests,
+                "rooms": rooms,
                 "nights": (check_out - check_in).days,
             },
         }
     )
 
 
+@bp.get("/<int:hotel_id>/reviews")
+def reviews(hotel_id: int):
+    hotel = db.session.get(Hotel, hotel_id)
+    if hotel is None:
+        raise ApiError("Hotel not found", 404, "not_found")
+    limit = parse_int(request.args.get("limit"), "limit", 1, 50, default=20)
+    rows = (
+        db.session.query(Review)
+        .filter_by(hotel_id=hotel_id, status="published")
+        .order_by(Review.id.desc())
+        .limit(limit)
+        .all()
+    )
+    stats = (
+        db.session.query(Review.rating, func.count(Review.id))
+        .filter_by(hotel_id=hotel_id, status="published")
+        .group_by(Review.rating)
+        .all()
+    )
+    count = sum(n for _, n in stats)
+    average = round(sum(r * n for r, n in stats) / count, 1) if count else None
+    return jsonify(
+        {
+            "hotelId": hotel_id,
+            "name": hotel.name,
+            "rating": average,
+            "count": count,
+            "distribution": {str(r): next((n for s, n in stats if s == r), 0) for r in range(5, 0, -1)},
+            "reviews": [r.to_dict() for r in rows],
+        }
+    )
+
+
 @bp.post("/book")
 def book():
-    enforce_rate_limit("book", 10)
     data = json_body()
-    guest = guest_details(data)
-    guests = parse_int(data.get("guests"), "guests", 1, 9, default=1)
-    check_in = parse_date(data.get("checkIn"), "checkIn")
-    check_out = parse_date(data.get("checkOut"), "checkOut")
-    offer = find_offer(data.get("searchId"), data.get("offerId"), "hotel")
-    booking = bookings.book_hotel(offer, guest, guests, check_in, check_out)
-    remember_booking(booking.reference)
-    return jsonify(booking.to_dict()), 201
+    cart = {
+        "hotel": {
+            k: data.get(k)
+            for k in ("searchId", "offerId", "guests", "checkIn", "checkOut", "rooms", "roomType")
+        },
+        "extras": data.get("extras"),
+        "promoCode": data.get("promoCode"),
+        "redeemPoints": data.get("redeemPoints"),
+    }
+    return place_from_payload(data, cart)

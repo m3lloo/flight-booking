@@ -1,66 +1,75 @@
-import { Navigate, useNavigate } from "react-router-dom";
-import { api } from "../api/client";
-import { GuestForm } from "../components/GuestForm";
+import { useMemo, useState } from "react";
+import { Navigate } from "react-router-dom";
+import type { Cart, ExtraChoice } from "../api/types";
+import { CheckoutShell } from "../components/checkout/CheckoutShell";
+import { useCatalogue } from "../components/checkout/extras";
+import { ExtrasPicker } from "../components/checkout/ExtrasPicker";
+import { StayCard } from "../components/checkout/ProductCards";
+import { defaultRooms, effectiveRooms, RoomPicker, type RoomChoice } from "../components/checkout/RoomPicker";
+import { useCheckout } from "../components/checkout/useCheckout";
 import { useTitle } from "../components/ui";
-import { day, money, plural } from "../lib/format";
 import { loadSelection } from "../lib/selection";
+
+type Selection = NonNullable<ReturnType<typeof loadSelection<"hotel">>>;
 
 export default function BookHotel() {
   useTitle("Book your stay");
-  const navigate = useNavigate();
-  const sel = loadSelection("hotel");
+  const [sel] = useState(() => loadSelection("hotel"));
   if (!sel) return <Navigate to="/hotels" replace />;
+  return <HotelCheckout sel={sel} />;
+}
 
+function HotelCheckout({ sel }: { sel: Selection }) {
   const { offer, query, searchId } = sel;
-  const total = offer.pricePerNight * query.nights;
+  const catalogue = useCatalogue();
+  const [room, setRoom] = useState<RoomChoice>(() => defaultRooms(offer.roomTypes, query.guests));
+  const [extras, setExtras] = useState<ExtraChoice[]>([]);
+
+  const baseCart = useMemo<Cart>(
+    () => ({
+      hotel: {
+        searchId,
+        offerId: offer.id,
+        checkIn: query.checkIn,
+        checkOut: query.checkOut,
+        guests: query.guests,
+        ...(offer.roomTypes.length ? { rooms: effectiveRooms(offer.roomTypes, room, query.guests), roomType: room.roomType } : {}),
+      },
+      ...(extras.length ? { extras } : {}),
+    }),
+    [searchId, offer, query, room, extras],
+  );
+
+  const ck = useCheckout({ baseCart });
 
   return (
-    <div className="container page">
-      <h1 className="results-title">Book your stay</h1>
-      <div className="book-grid">
-        <GuestForm
-          submitLabel={`Confirm booking, ${money(total, offer.currency)}`}
-          onSubmit={async (guest) => {
-            const booking = await api.bookHotel({
-              ...guest,
-              searchId,
-              offerId: offer.id,
-              guests: query.guests,
-              checkIn: query.checkIn,
-              checkOut: query.checkOut,
-            });
-            navigate(`/booking/${booking.reference}`, { replace: true, state: { booking } });
-          }}
+    <CheckoutShell
+      title="Book your stay"
+      lead="Choose a room, add anything you need, and pay. Guests are not named individually."
+      checkout={ck}
+      searchPath="/hotels"
+      searchLabel="Search stays again"
+      contactTitle="Who is booking"
+      product={<StayCard offer={offer} query={query} />}
+      before={
+        offer.roomTypes.length ? (
+          <section className="stock ck-section" aria-label="Rooms">
+            <h2 className="ck-h">Rooms</h2>
+            <RoomPicker roomTypes={offer.roomTypes} guests={query.guests} value={room} onChange={setRoom} error={ck.fields.rooms} />
+          </section>
+        ) : null
+      }
+      after={
+        <ExtrasPicker
+          addons={catalogue.addons}
+          status={catalogue.status}
+          onRetry={catalogue.retry}
+          categories={["hotel", "insurance", "transfer"]}
+          components={["hotel"]}
+          extras={extras}
+          onChange={setExtras}
         />
-        <aside className="stock ticket" aria-label="Your stay">
-          <h2 className="ticket-city">{offer.name}</h2>
-          <p className="muted">{[offer.city, offer.country].filter(Boolean).join(", ")}</p>
-          <dl className="summary">
-            <div>
-              <dt>Check in</dt>
-              <dd>{day(query.checkIn, true)}</dd>
-            </div>
-            <div>
-              <dt>Check out</dt>
-              <dd>{day(query.checkOut, true)}</dd>
-            </div>
-            <div>
-              <dt>Stay</dt>
-              <dd>
-                {plural(query.nights, "night")}, {plural(query.guests, "guest")}
-              </dd>
-            </div>
-            <div>
-              <dt>Rate</dt>
-              <dd className="num">{money(offer.pricePerNight, offer.currency)} a night</dd>
-            </div>
-            <div className="summary-total">
-              <dt>Total</dt>
-              <dd className="num">{money(total, offer.currency)}</dd>
-            </div>
-          </dl>
-        </aside>
-      </div>
-    </div>
+      }
+    />
   );
 }

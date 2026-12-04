@@ -10,6 +10,7 @@ from werkzeug.exceptions import HTTPException
 
 from .errors import ApiError
 from .extensions import db
+from .models import SCHEMA_VERSION
 
 CSRF_HEADER = "X-Requested-With"
 CSRF_VALUE = "pasaje"
@@ -44,6 +45,9 @@ def create_app(overrides: dict | None = None) -> Flask:
         with app.app_context():
             try:
                 db.create_all()
+                from .services.seed import seed_catalogue
+
+                seed_catalogue()
             except Exception:
                 app.logger.exception("Could not create tables; run `flask reset-db`")
 
@@ -79,7 +83,23 @@ def _register_guards(app: Flask) -> None:
         if os.getenv("VERCEL") and kind == "sqlite":
             body["status"] = "misconfigured"
             body["problem"] = "POSTGRES_URL is not set, so data is not saved."
+        version = _schema_version()
+        body["schema"] = {"version": version, "expected": SCHEMA_VERSION, "ok": version >= SCHEMA_VERSION}
+        if not body["schema"]["ok"] and "problem" not in body:
+            body["status"] = "needs_migration"
+            body["problem"] = "The database is behind this release. Run supabase_schema.txt in the Supabase SQL editor."
         return jsonify(body)
+
+
+def _schema_version() -> int:
+    from .models import AppMeta
+
+    try:
+        row = db.session.get(AppMeta, "schema_version")
+        return int(row.value) if row else 0
+    except Exception:  # noqa: BLE001 - a missing table just means "not migrated"
+        db.session.rollback()
+        return 0
 
 
 def _register_errors(app: Flask) -> None:
@@ -110,7 +130,7 @@ def _register_frontend(app: Flask) -> None:
         if path.startswith("api/"):
             return {"error": {"code": "not_found", "message": "Not found"}}, 404
         if not os.path.isdir(dist):
-            return {"message": "Pasaje API is running. Start the frontend with `npm run dev`."}
+            return {"message": "Pasaje API is running. Run `python wsgi.py` to build and serve the frontend."}
         target = os.path.join(dist, path)
         if path and os.path.isfile(target):
             return send_from_directory(dist, path)

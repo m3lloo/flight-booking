@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { CURRENCIES, usePrefs, type Currency } from "../context/Prefs";
 import { LetterDrop } from "../lib/anim";
 import { photos } from "../lib/photos";
 import { Air } from "./Air";
@@ -12,6 +13,22 @@ function Wordmark() {
     <Link to="/" className="wordmark" aria-label="Pasaje, home">
       Pasaje
     </Link>
+  );
+}
+
+function CurrencySwitch() {
+  const { currency, setCurrency } = usePrefs();
+  return (
+    <label className="nav-select">
+      <span className="visually-hidden">Display currency</span>
+      <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} title="Prices are converted for display. You are charged in PHP.">
+        {CURRENCIES.map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -37,12 +54,23 @@ function Nav() {
       <NavLink to="/hotels" className="nav-link">
         Stays
       </NavLink>
+      <NavLink to="/cars" className="nav-link">
+        Cars
+      </NavLink>
+      <NavLink to="/tours" className="nav-link">
+        Things to do
+      </NavLink>
       <NavLink to="/lookup" className="nav-link">
         Find a booking
       </NavLink>
       {user ? (
         <NavLink to="/account" className="nav-link">
           My trips
+        </NavLink>
+      ) : null}
+      {user?.isAdmin ? (
+        <NavLink to="/admin" className="nav-link">
+          Admin
         </NavLink>
       ) : null}
     </>
@@ -56,6 +84,7 @@ function Nav() {
           {links}
         </nav>
         <div className="nav-account">
+          <CurrencySwitch />
           {user ? (
             <>
               <Link to="/account" className="nav-user">
@@ -91,6 +120,7 @@ function Nav() {
       <div id="mobile-menu" className="mobile-menu" hidden={!open}>
         <div className="container mobile-menu-inner">
           {links}
+          <CurrencySwitch />
           {user ? (
             <button className="nav-link nav-button" onClick={() => signOut().then(() => navigate("/"))}>
               Sign out
@@ -121,6 +151,8 @@ function Footer() {
           <nav className="footer-links" aria-label="Footer">
             <AnimatedLink to="/flights">Flights</AnimatedLink>
             <AnimatedLink to="/hotels">Stays</AnimatedLink>
+            <AnimatedLink to="/cars">Cars</AnimatedLink>
+            <AnimatedLink to="/tours">Things to do</AnimatedLink>
             <AnimatedLink to="/lookup">Find a booking</AnimatedLink>
             <AnimatedLink to="/login">Sign in</AnimatedLink>
           </nav>

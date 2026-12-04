@@ -1,7 +1,26 @@
--- Pasaje schema for Supabase (PostgreSQL).
--- Run on an empty database: paste everything into the SQL editor and run once.
+-- Pasaje schema for Supabase (PostgreSQL), version 2.
+--
+-- SAFE TO RUN MORE THAN ONCE, and safe on a database you already use:
+--   * Empty database    -> creates everything.
+--   * Existing database -> keeps every row in user, flight, hotel, booking and amadeus_cache,
+--                          adds the new columns and tables, and loads the starter catalogue.
+--   * Run it again      -> changes nothing (every statement is IF NOT EXISTS, or a drop-and-recreate
+--                          of a CHECK rule, or INSERT ... ON CONFLICT DO NOTHING).
+--
+-- The whole script is one transaction: if any statement fails, nothing is applied and the
+-- error tells you which one. Paste everything into the Supabase SQL editor and run it once.
+-- Existing bookings stay "confirmed" and "paid", exactly as they were made.
+--
+-- What this release adds: accounts on bookings, cancellations and refunds, round trips,
+-- per-traveller details, seats, meals / baggage / insurance / transfers / hotel extras,
+-- cars, tours, promo codes, payments, loyalty points, saved searches, price alerts,
+-- hotel reviews, e-ticket email log, per-night stock, and an admin role.
 
-CREATE TABLE "user" (
+BEGIN;
+
+-- ── Tables that already exist (created exactly as before; skipped when present) ─────────
+
+CREATE TABLE IF NOT EXISTS "user" (
     id            SERIAL PRIMARY KEY,
     email         VARCHAR(200) NOT NULL,
     name          VARCHAR(200) NOT NULL DEFAULT '',
@@ -9,9 +28,9 @@ CREATE TABLE "user" (
     created_at    TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc')
 );
 
-CREATE UNIQUE INDEX ix_user_email ON "user" (email);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_user_email ON "user" (email);
 
-CREATE TABLE flight (
+CREATE TABLE IF NOT EXISTS flight (
     id               SERIAL PRIMARY KEY,
     flight_number    VARCHAR(10) NOT NULL,
     airline          VARCHAR(100) NOT NULL,
@@ -27,7 +46,7 @@ CREATE TABLE flight (
     source           VARCHAR(12) NOT NULL DEFAULT 'inventory'
 );
 
-CREATE TABLE hotel (
+CREATE TABLE IF NOT EXISTS hotel (
     id                SERIAL PRIMARY KEY,
     name              VARCHAR(200) NOT NULL,
     city              VARCHAR(100) NOT NULL,
@@ -41,7 +60,7 @@ CREATE TABLE hotel (
     source            VARCHAR(12) NOT NULL DEFAULT 'inventory'
 );
 
-CREATE TABLE booking (
+CREATE TABLE IF NOT EXISTS booking (
     id           SERIAL PRIMARY KEY,
     reference    VARCHAR(10) NOT NULL UNIQUE,
     booking_type VARCHAR(20) NOT NULL,
@@ -55,25 +74,469 @@ CREATE TABLE booking (
     check_out    DATE,
     total_price  DOUBLE PRECISION NOT NULL,
     status       VARCHAR(20) DEFAULT 'confirmed',
-    created_at   TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
-    CONSTRAINT ck_booking_type CHECK (booking_type IN ('flight', 'hotel')),
-    CONSTRAINT ck_booking_one_source CHECK (
-        (flight_id IS NOT NULL AND hotel_id IS NULL)
-        OR (flight_id IS NULL AND hotel_id IS NOT NULL)
-    )
+    created_at   TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc')
 );
 
-CREATE TABLE amadeus_cache (
+CREATE TABLE IF NOT EXISTS amadeus_cache (
     id         VARCHAR(36) PRIMARY KEY,
     payload    TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
     expires_at TIMESTAMP NOT NULL
 );
 
--- Keep Supabase's public REST API out of these tables.
+-- ── New tables the existing ones point at ───────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS car (
+    id             SERIAL PRIMARY KEY,
+    code           VARCHAR(60) NOT NULL UNIQUE,
+    name           VARCHAR(120) NOT NULL,
+    category       VARCHAR(20) NOT NULL DEFAULT 'Economy',
+    city           VARCHAR(100) NOT NULL,
+    country        VARCHAR(100) NOT NULL DEFAULT '',
+    seats          INTEGER NOT NULL DEFAULT 5,
+    bags           INTEGER NOT NULL DEFAULT 2,
+    transmission   VARCHAR(12) NOT NULL DEFAULT 'Automatic',
+    fuel           VARCHAR(12) NOT NULL DEFAULT 'Petrol',
+    price_per_day  DOUBLE PRECISION NOT NULL,
+    units_available INTEGER NOT NULL DEFAULT 5,
+    features       TEXT,
+    description    TEXT,
+    active         BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE IF NOT EXISTS tour (
+    id               SERIAL PRIMARY KEY,
+    code             VARCHAR(60) NOT NULL UNIQUE,
+    name             VARCHAR(160) NOT NULL,
+    city             VARCHAR(100) NOT NULL,
+    country          VARCHAR(100) NOT NULL DEFAULT '',
+    category         VARCHAR(20) NOT NULL DEFAULT 'Culture',
+    description      TEXT,
+    highlights       TEXT,
+    duration_hours   DOUBLE PRECISION NOT NULL DEFAULT 3,
+    price_per_person DOUBLE PRECISION NOT NULL,
+    daily_capacity   INTEGER NOT NULL DEFAULT 20,
+    languages        VARCHAR(120) DEFAULT 'English',
+    meeting_point    VARCHAR(200),
+    active           BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE IF NOT EXISTS addon (
+    id          SERIAL PRIMARY KEY,
+    code        VARCHAR(40) NOT NULL UNIQUE,
+    category    VARCHAR(20) NOT NULL,
+    name        VARCHAR(120) NOT NULL,
+    description TEXT,
+    price       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    per         VARCHAR(12) NOT NULL DEFAULT 'item',
+    applies_to  VARCHAR(60) NOT NULL DEFAULT 'flight,hotel,car,tour',
+    max_qty     INTEGER NOT NULL DEFAULT 1,
+    sort_order  INTEGER NOT NULL DEFAULT 100,
+    active      BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT ck_addon_per CHECK (per IN ('item', 'traveller', 'night', 'guest_night', 'day')),
+    CONSTRAINT ck_addon_price CHECK (price >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS promo_code (
+    id              SERIAL PRIMARY KEY,
+    code            VARCHAR(30) NOT NULL UNIQUE,
+    description     VARCHAR(200) NOT NULL DEFAULT '',
+    kind            VARCHAR(8) NOT NULL DEFAULT 'percent',
+    value           DOUBLE PRECISION NOT NULL,
+    min_spend       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    max_discount    DOUBLE PRECISION,
+    applies_to      VARCHAR(60) NOT NULL DEFAULT 'flight,hotel,car,tour',
+    valid_from      DATE,
+    valid_until     DATE,
+    max_uses        INTEGER,
+    used_count      INTEGER NOT NULL DEFAULT 0,
+    per_email_limit INTEGER NOT NULL DEFAULT 1,
+    active          BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT ck_promo_kind CHECK (kind IN ('percent', 'fixed')),
+    CONSTRAINT ck_promo_value CHECK (value > 0)
+);
+
+CREATE TABLE IF NOT EXISTS inventory_day (
+    kind    VARCHAR(10) NOT NULL,
+    item_id INTEGER NOT NULL,
+    day     DATE NOT NULL,
+    booked  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, item_id, day),
+    CONSTRAINT ck_inventory_day_booked CHECK (booked >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS ix_inventory_day_lookup ON inventory_day (kind, item_id, day);
+
+-- ── Upgrades to the existing tables ─────────────────────────────────────────────────────
+
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS role VARCHAR(10) NOT NULL DEFAULT 'user';
+ALTER TABLE "user" DROP CONSTRAINT IF EXISTS ck_user_role;
+ALTER TABLE "user" ADD CONSTRAINT ck_user_role CHECK (role IN ('user', 'admin'));
+
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS user_id          INTEGER REFERENCES "user" (id) ON DELETE SET NULL;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS return_flight_id INTEGER REFERENCES flight (id);
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS car_id           INTEGER REFERENCES car (id);
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS tour_id          INTEGER REFERENCES tour (id);
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS rooms            INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS room_type        VARCHAR(20);
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS currency         VARCHAR(3) NOT NULL DEFAULT 'PHP';
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS subtotal         DOUBLE PRECISION;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS discount_total   DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS promo_code       VARCHAR(30);
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS points_redeemed  INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS points_value     DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS price_lines      TEXT;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS payment_status   VARCHAR(20) NOT NULL DEFAULT 'paid';
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS payment_due      TIMESTAMP;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS refund_amount    DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS cancelled_at     TIMESTAMP;
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS cancel_reason    VARCHAR(200);
+ALTER TABLE booking ADD COLUMN IF NOT EXISTS updated_at       TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc');
+
+-- The old "exactly one of flight or hotel" rule becomes a rule per booking type.
+ALTER TABLE booking DROP CONSTRAINT IF EXISTS ck_booking_one_source;
+ALTER TABLE booking DROP CONSTRAINT IF EXISTS ck_booking_type;
+ALTER TABLE booking DROP CONSTRAINT IF EXISTS ck_booking_sources;
+ALTER TABLE booking DROP CONSTRAINT IF EXISTS ck_booking_return;
+ALTER TABLE booking DROP CONSTRAINT IF EXISTS ck_booking_status;
+ALTER TABLE booking DROP CONSTRAINT IF EXISTS ck_booking_payment_status;
+
+ALTER TABLE booking ADD CONSTRAINT ck_booking_type
+    CHECK (booking_type IN ('flight', 'hotel', 'bundle', 'car', 'tour'));
+ALTER TABLE booking ADD CONSTRAINT ck_booking_sources CHECK (
+    (booking_type = 'flight' AND flight_id IS NOT NULL AND hotel_id IS NULL AND car_id IS NULL AND tour_id IS NULL)
+    OR (booking_type = 'hotel' AND hotel_id IS NOT NULL AND flight_id IS NULL AND car_id IS NULL AND tour_id IS NULL)
+    OR (booking_type = 'bundle' AND flight_id IS NOT NULL AND hotel_id IS NOT NULL AND car_id IS NULL AND tour_id IS NULL)
+    OR (booking_type = 'car' AND car_id IS NOT NULL AND flight_id IS NULL AND hotel_id IS NULL AND tour_id IS NULL)
+    OR (booking_type = 'tour' AND tour_id IS NOT NULL AND flight_id IS NULL AND hotel_id IS NULL AND car_id IS NULL)
+);
+ALTER TABLE booking ADD CONSTRAINT ck_booking_return
+    CHECK (return_flight_id IS NULL OR flight_id IS NOT NULL);
+ALTER TABLE booking ADD CONSTRAINT ck_booking_status
+    CHECK (status IN ('pending', 'confirmed', 'cancelled', 'expired'));
+ALTER TABLE booking ADD CONSTRAINT ck_booking_payment_status
+    CHECK (payment_status IN ('unpaid', 'pending', 'paid', 'refunded', 'partially_refunded', 'failed'));
+
+CREATE INDEX IF NOT EXISTS ix_booking_user_id ON booking (user_id);
+CREATE INDEX IF NOT EXISTS ix_booking_guest_email ON booking (lower(guest_email));
+CREATE INDEX IF NOT EXISTS ix_booking_pending_due ON booking (payment_due) WHERE status = 'pending';
+
+-- ── Tables that hang off a booking ──────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS booking_passenger (
+    id            SERIAL PRIMARY KEY,
+    booking_id    INTEGER NOT NULL REFERENCES booking (id) ON DELETE CASCADE,
+    position      INTEGER NOT NULL,
+    full_name     VARCHAR(200) NOT NULL,
+    date_of_birth DATE,
+    passport_no   VARCHAR(30),
+    nationality   VARCHAR(60),
+    CONSTRAINT uq_passenger_position UNIQUE (booking_id, position)
+);
+
+CREATE INDEX IF NOT EXISTS ix_booking_passenger_booking_id ON booking_passenger (booking_id);
+
+CREATE TABLE IF NOT EXISTS booking_extra (
+    id              SERIAL PRIMARY KEY,
+    booking_id      INTEGER NOT NULL REFERENCES booking (id) ON DELETE CASCADE,
+    addon_id        INTEGER REFERENCES addon (id) ON DELETE SET NULL,
+    code            VARCHAR(40) NOT NULL,
+    category        VARCHAR(20) NOT NULL,
+    name            VARCHAR(160) NOT NULL,
+    quantity        INTEGER NOT NULL DEFAULT 1,
+    unit_price      DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_price     DOUBLE PRECISION NOT NULL DEFAULT 0,
+    passenger_index INTEGER,
+    leg             VARCHAR(3),
+    details         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS ix_booking_extra_booking_id ON booking_extra (booking_id);
+
+CREATE TABLE IF NOT EXISTS booking_seat (
+    id              SERIAL PRIMARY KEY,
+    booking_id      INTEGER NOT NULL REFERENCES booking (id) ON DELETE CASCADE,
+    flight_id       INTEGER NOT NULL REFERENCES flight (id) ON DELETE CASCADE,
+    passenger_index INTEGER NOT NULL DEFAULT 0,
+    leg             VARCHAR(3) NOT NULL DEFAULT 'out',
+    seat_code       VARCHAR(4) NOT NULL,
+    price           DOUBLE PRECISION NOT NULL DEFAULT 0,
+    CONSTRAINT uq_seat_flight_code UNIQUE (flight_id, seat_code),
+    CONSTRAINT uq_seat_passenger UNIQUE (booking_id, flight_id, passenger_index)
+);
+
+CREATE INDEX IF NOT EXISTS ix_booking_seat_booking_id ON booking_seat (booking_id);
+
+CREATE TABLE IF NOT EXISTS boarding_pass (
+    id              SERIAL PRIMARY KEY,
+    booking_id      INTEGER NOT NULL REFERENCES booking (id) ON DELETE CASCADE,
+    flight_id       INTEGER NOT NULL REFERENCES flight (id) ON DELETE CASCADE,
+    passenger_index INTEGER NOT NULL,
+    leg             VARCHAR(3) NOT NULL DEFAULT 'out',
+    seat_code       VARCHAR(4) NOT NULL,
+    gate            VARCHAR(4) NOT NULL,
+    boarding_group  INTEGER NOT NULL DEFAULT 3,
+    boarding_time   TIMESTAMP NOT NULL,
+    issued_at       TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    CONSTRAINT uq_boarding_passenger UNIQUE (booking_id, flight_id, passenger_index)
+);
+
+CREATE INDEX IF NOT EXISTS ix_boarding_pass_booking_id ON boarding_pass (booking_id);
+
+CREATE TABLE IF NOT EXISTS payment (
+    id              SERIAL PRIMARY KEY,
+    booking_id      INTEGER NOT NULL REFERENCES booking (id) ON DELETE CASCADE,
+    method          VARCHAR(12) NOT NULL,
+    status          VARCHAR(20) NOT NULL DEFAULT 'pending',
+    amount          DOUBLE PRECISION NOT NULL,
+    currency        VARCHAR(3) NOT NULL DEFAULT 'PHP',
+    provider        VARCHAR(12) NOT NULL DEFAULT 'sandbox',
+    provider_ref    VARCHAR(40),
+    card_brand      VARCHAR(12),
+    card_last4      VARCHAR(4),
+    refunded_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+    created_at      TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    paid_at         TIMESTAMP,
+    refunded_at     TIMESTAMP,
+    CONSTRAINT ck_payment_status CHECK (status IN ('pending', 'paid', 'failed', 'refunded', 'partially_refunded'))
+);
+
+CREATE INDEX IF NOT EXISTS ix_payment_booking_id ON payment (booking_id);
+
+-- Existing bookings were confirmed on the spot, so record them as paid. Skipped for any booking
+-- that already has a payment row, which is what makes a second run a no-op.
+INSERT INTO payment (booking_id, method, status, amount, currency, provider, created_at, paid_at)
+SELECT b.id, 'legacy', 'paid', b.total_price, 'PHP', 'sandbox', b.created_at, b.created_at
+FROM booking b
+WHERE b.status = 'confirmed'
+  AND NOT EXISTS (SELECT 1 FROM payment p WHERE p.booking_id = b.id);
+
+-- ── Account extras ──────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS loyalty_entry (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+    booking_id INTEGER REFERENCES booking (id) ON DELETE SET NULL,
+    points     INTEGER NOT NULL,
+    kind       VARCHAR(14) NOT NULL,
+    note       VARCHAR(200),
+    created_at TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    CONSTRAINT ck_loyalty_kind CHECK (kind IN ('earn', 'redeem', 'reverse_earn', 'refund_redeem', 'bonus', 'adjust'))
+);
+
+CREATE INDEX IF NOT EXISTS ix_loyalty_entry_user_id ON loyalty_entry (user_id);
+
+CREATE TABLE IF NOT EXISTS saved_search (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+    kind       VARCHAR(8) NOT NULL,
+    label      VARCHAR(120) NOT NULL,
+    params     TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    CONSTRAINT ck_saved_search_kind CHECK (kind IN ('flight', 'hotel', 'car', 'tour'))
+);
+
+CREATE INDEX IF NOT EXISTS ix_saved_search_user_id ON saved_search (user_id);
+
+CREATE TABLE IF NOT EXISTS price_alert (
+    id              SERIAL PRIMARY KEY,
+    user_id         INTEGER NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+    kind            VARCHAR(8) NOT NULL,
+    label           VARCHAR(120) NOT NULL,
+    params          TEXT NOT NULL,
+    target_price    DOUBLE PRECISION NOT NULL,
+    last_price      DOUBLE PRECISION,
+    last_checked_at TIMESTAMP,
+    notified_at     TIMESTAMP,
+    active          BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    CONSTRAINT ck_price_alert_kind CHECK (kind IN ('flight', 'hotel')),
+    CONSTRAINT ck_price_alert_target CHECK (target_price > 0)
+);
+
+CREATE INDEX IF NOT EXISTS ix_price_alert_user_id ON price_alert (user_id);
+
+CREATE TABLE IF NOT EXISTS review (
+    id          SERIAL PRIMARY KEY,
+    hotel_id    INTEGER NOT NULL REFERENCES hotel (id) ON DELETE CASCADE,
+    booking_id  INTEGER UNIQUE REFERENCES booking (id) ON DELETE SET NULL,
+    user_id     INTEGER REFERENCES "user" (id) ON DELETE SET NULL,
+    author_name VARCHAR(80) NOT NULL,
+    rating      INTEGER NOT NULL,
+    title       VARCHAR(120) NOT NULL DEFAULT '',
+    body        TEXT NOT NULL DEFAULT '',
+    status      VARCHAR(10) NOT NULL DEFAULT 'published',
+    created_at  TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    CONSTRAINT ck_review_rating CHECK (rating BETWEEN 1 AND 5),
+    CONSTRAINT ck_review_status CHECK (status IN ('published', 'hidden'))
+);
+
+CREATE INDEX IF NOT EXISTS ix_review_hotel_id ON review (hotel_id);
+
+CREATE TABLE IF NOT EXISTS email_log (
+    id         SERIAL PRIMARY KEY,
+    booking_id INTEGER REFERENCES booking (id) ON DELETE SET NULL,
+    to_email   VARCHAR(200) NOT NULL,
+    subject    VARCHAR(200) NOT NULL,
+    kind       VARCHAR(20) NOT NULL,
+    status     VARCHAR(10) NOT NULL,
+    error      VARCHAR(300),
+    created_at TIMESTAMP DEFAULT (now() AT TIME ZONE 'utc'),
+    CONSTRAINT ck_email_status CHECK (status IN ('sent', 'failed', 'skipped'))
+);
+
+CREATE INDEX IF NOT EXISTS ix_email_log_booking_id ON email_log (booking_id);
+
+CREATE TABLE IF NOT EXISTS app_meta (
+    key   VARCHAR(40) PRIMARY KEY,
+    value VARCHAR(200) NOT NULL
+);
+
+-- ── Starter catalogue (add-ons, promo codes, cars, tours) ───────────────────────────────
+
+-- BEGIN SEED (generated by `flask export-seed-sql`; do not edit by hand)
+
+-- Rows are matched by code and never overwritten, so prices you change later stay changed.
+
+INSERT INTO addon (code, category, name, description, price, per, applies_to, max_qty, sort_order) VALUES
+    ('meal-veg', 'meal', 'Vegetarian meal', 'Plant-based hot meal with a drink.', 280, 'item', 'flight', 1, 10),
+    ('meal-halal', 'meal', 'Halal meal', 'Halal-certified hot meal with a drink.', 280, 'item', 'flight', 1, 11),
+    ('meal-kids', 'meal', 'Kids meal', 'Smaller portions, a juice box and a snack.', 220, 'item', 'flight', 1, 12),
+    ('meal-hot', 'meal', 'Hot meal: chicken adobo', 'Filipino-style adobo with rice and a drink.', 320, 'item', 'flight', 1, 13),
+    ('meal-premium', 'meal', 'Premium meal and drink', 'Chef''s main, dessert and a drink of your choice.', 450, 'item', 'flight', 1, 14),
+    ('bag-20', 'baggage', 'Extra bag, 20 kg', 'One additional checked bag up to 20 kg.', 900, 'item', 'flight', 3, 20),
+    ('bag-30', 'baggage', 'Extra bag, 30 kg', 'One additional checked bag up to 30 kg.', 1300, 'item', 'flight', 3, 21),
+    ('bag-40', 'baggage', 'Extra bag, 40 kg', 'One additional checked bag up to 40 kg.', 1800, 'item', 'flight', 3, 22),
+    ('bag-sport', 'baggage', 'Sports equipment', 'Golf clubs, surfboard, bicycle or similar.', 1500, 'item', 'flight', 2, 23),
+    ('priority-boarding', 'comfort', 'Priority boarding', 'Board in the first group.', 250, 'item', 'flight', 1, 30),
+    ('lounge', 'comfort', 'Lounge access', 'Airport lounge before departure, snacks included.', 1200, 'item', 'flight', 1, 31),
+    ('ins-basic', 'insurance', 'Travel insurance, Basic', 'Trip cancellation and delay cover up to PHP 50,000.', 350, 'traveller', 'flight,hotel,car,tour', 1, 40),
+    ('ins-plus', 'insurance', 'Travel insurance, Plus', 'Adds medical cover up to PHP 500,000 and lost luggage.', 690, 'traveller', 'flight,hotel,car,tour', 1, 41),
+    ('transfer-sedan', 'transfer', 'Private transfer, sedan', 'Door to door for up to 3 travellers.', 1100, 'item', 'flight,hotel', 2, 50),
+    ('transfer-van', 'transfer', 'Private transfer, van', 'Door to door for up to 7 travellers.', 1600, 'item', 'flight,hotel', 2, 51),
+    ('transfer-shuttle', 'transfer', 'Shared shuttle', 'Scheduled shared shuttle, priced per person.', 350, 'traveller', 'flight,hotel', 1, 52),
+    ('hotel-breakfast', 'hotel', 'Daily breakfast', 'Breakfast buffet for every guest, every morning.', 450, 'guest_night', 'hotel', 1, 60),
+    ('hotel-late-checkout', 'hotel', 'Late checkout, 4 pm', 'Keep the room until 4 pm on your last day.', 800, 'item', 'hotel', 5, 61),
+    ('hotel-early-checkin', 'hotel', 'Early check-in, 10 am', 'Arrive early and go straight to the room.', 600, 'item', 'hotel', 5, 62),
+    ('hotel-extra-bed', 'hotel', 'Extra bed', 'A rollaway bed added to the room.', 500, 'night', 'hotel', 1, 63),
+    ('car-cdw', 'car', 'Collision damage waiver', 'Reduces your excess to zero.', 550, 'day', 'car', 1, 70),
+    ('car-gps', 'car', 'GPS navigation', 'Portable navigation unit.', 250, 'day', 'car', 1, 71),
+    ('car-child-seat', 'car', 'Child seat', 'Fitted child seat, per seat per day.', 200, 'day', 'car', 3, 72),
+    ('car-extra-driver', 'car', 'Additional driver', 'Add a second named driver.', 300, 'day', 'car', 1, 73),
+    ('car-wifi', 'car', 'Pocket wifi', '4G pocket wifi for the car and the trip.', 150, 'day', 'car', 1, 74),
+    ('car-delivery', 'car', 'Delivery to your hotel', 'We bring the car to you instead of the depot.', 500, 'item', 'car', 1, 75),
+    ('tour-photos', 'tour', 'Photo package', 'Professional photos of your group, delivered by email.', 800, 'item', 'tour', 1, 80),
+    ('tour-lunch', 'tour', 'Lunch upgrade', 'Sit-down local lunch for each traveller.', 450, 'traveller', 'tour', 1, 81),
+    ('tour-private', 'tour', 'Private guide', 'Your group only, with a dedicated guide.', 3500, 'item', 'tour', 1, 82)
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO promo_code (code, description, kind, value, min_spend, max_discount, applies_to, max_uses, per_email_limit) VALUES
+    ('WELCOME10', '10% off your first trip, up to PHP 1,500.', 'percent', 10, 2000, 1500, 'flight,hotel,car,tour', NULL, 1),
+    ('PASAJE500', 'PHP 500 off a booking of PHP 5,000 or more.', 'fixed', 500, 5000, NULL, 'flight,hotel,car,tour', NULL, 2),
+    ('FLYSTAY', 'Extra 7% off when you book a flight and a stay together.', 'percent', 7, 6000, 2500, 'bundle', NULL, 2),
+    ('ROADTRIP', 'PHP 300 off any car rental.', 'fixed', 300, 1500, NULL, 'car', NULL, 3),
+    ('EXPLORE10', '10% off tours and activities.', 'percent', 10, 1000, 1000, 'tour', NULL, 3)
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO car (code, name, category, city, country, seats, bags, transmission, fuel, price_per_day, units_available, features, description) VALUES
+    ('car-manila-toyota-wigo', 'Toyota Wigo', 'Economy', 'Manila', 'Philippines', 4, 1, 'Manual', 'Petrol', 1500, 6, 'Air conditioning, Bluetooth, Fuel efficient', 'Economy car for Manila, with free cancellation up to a day before pick-up.'),
+    ('car-manila-toyota-vios', 'Toyota Vios', 'Compact', 'Manila', 'Philippines', 5, 2, 'Automatic', 'Petrol', 2100, 6, 'Air conditioning, Bluetooth, Cruise control', 'Compact car for Manila, with free cancellation up to a day before pick-up.'),
+    ('car-manila-toyota-fortuner', 'Toyota Fortuner', 'SUV', 'Manila', 'Philippines', 7, 4, 'Automatic', 'Diesel', 3900, 4, 'Air conditioning, Bluetooth, Third row, Roof rails', 'SUV car for Manila, with free cancellation up to a day before pick-up.'),
+    ('car-manila-toyota-hiace', 'Toyota Hiace', 'Van', 'Manila', 'Philippines', 12, 6, 'Manual', 'Diesel', 4800, 3, 'Air conditioning, Large luggage space, Rear air vents', 'Van car for Manila, with free cancellation up to a day before pick-up.'),
+    ('car-cebu-toyota-wigo', 'Toyota Wigo', 'Economy', 'Cebu', 'Philippines', 4, 1, 'Manual', 'Petrol', 1400, 6, 'Air conditioning, Bluetooth, Fuel efficient', 'Economy car for Cebu, with free cancellation up to a day before pick-up.'),
+    ('car-cebu-toyota-vios', 'Toyota Vios', 'Compact', 'Cebu', 'Philippines', 5, 2, 'Automatic', 'Petrol', 2000, 6, 'Air conditioning, Bluetooth, Cruise control', 'Compact car for Cebu, with free cancellation up to a day before pick-up.'),
+    ('car-cebu-toyota-fortuner', 'Toyota Fortuner', 'SUV', 'Cebu', 'Philippines', 7, 4, 'Automatic', 'Diesel', 3700, 4, 'Air conditioning, Bluetooth, Third row, Roof rails', 'SUV car for Cebu, with free cancellation up to a day before pick-up.'),
+    ('car-cebu-toyota-hiace', 'Toyota Hiace', 'Van', 'Cebu', 'Philippines', 12, 6, 'Manual', 'Diesel', 4550, 3, 'Air conditioning, Large luggage space, Rear air vents', 'Van car for Cebu, with free cancellation up to a day before pick-up.'),
+    ('car-davao-toyota-wigo', 'Toyota Wigo', 'Economy', 'Davao', 'Philippines', 4, 1, 'Manual', 'Petrol', 1350, 6, 'Air conditioning, Bluetooth, Fuel efficient', 'Economy car for Davao, with free cancellation up to a day before pick-up.'),
+    ('car-davao-toyota-vios', 'Toyota Vios', 'Compact', 'Davao', 'Philippines', 5, 2, 'Automatic', 'Petrol', 1900, 6, 'Air conditioning, Bluetooth, Cruise control', 'Compact car for Davao, with free cancellation up to a day before pick-up.'),
+    ('car-davao-toyota-fortuner', 'Toyota Fortuner', 'SUV', 'Davao', 'Philippines', 7, 4, 'Automatic', 'Diesel', 3500, 4, 'Air conditioning, Bluetooth, Third row, Roof rails', 'SUV car for Davao, with free cancellation up to a day before pick-up.'),
+    ('car-davao-toyota-hiace', 'Toyota Hiace', 'Van', 'Davao', 'Philippines', 12, 6, 'Manual', 'Diesel', 4300, 3, 'Air conditioning, Large luggage space, Rear air vents', 'Van car for Davao, with free cancellation up to a day before pick-up.'),
+    ('car-singapore-toyota-wigo', 'Toyota Wigo', 'Economy', 'Singapore', 'Singapore', 4, 1, 'Manual', 'Petrol', 3900, 6, 'Air conditioning, Bluetooth, Fuel efficient', 'Economy car for Singapore, with free cancellation up to a day before pick-up.'),
+    ('car-singapore-toyota-vios', 'Toyota Vios', 'Compact', 'Singapore', 'Singapore', 5, 2, 'Automatic', 'Petrol', 5450, 6, 'Air conditioning, Bluetooth, Cruise control', 'Compact car for Singapore, with free cancellation up to a day before pick-up.'),
+    ('car-singapore-toyota-fortuner', 'Toyota Fortuner', 'SUV', 'Singapore', 'Singapore', 7, 4, 'Automatic', 'Diesel', 10150, 4, 'Air conditioning, Bluetooth, Third row, Roof rails', 'SUV car for Singapore, with free cancellation up to a day before pick-up.'),
+    ('car-singapore-toyota-hiace', 'Toyota Hiace', 'Van', 'Singapore', 'Singapore', 12, 6, 'Manual', 'Diesel', 12500, 3, 'Air conditioning, Large luggage space, Rear air vents', 'Van car for Singapore, with free cancellation up to a day before pick-up.'),
+    ('car-hong-kong-toyota-wigo', 'Toyota Wigo', 'Economy', 'Hong Kong', 'Hong Kong', 4, 1, 'Manual', 'Petrol', 3600, 6, 'Air conditioning, Bluetooth, Fuel efficient', 'Economy car for Hong Kong, with free cancellation up to a day before pick-up.'),
+    ('car-hong-kong-toyota-vios', 'Toyota Vios', 'Compact', 'Hong Kong', 'Hong Kong', 5, 2, 'Automatic', 'Petrol', 5050, 6, 'Air conditioning, Bluetooth, Cruise control', 'Compact car for Hong Kong, with free cancellation up to a day before pick-up.'),
+    ('car-hong-kong-toyota-fortuner', 'Toyota Fortuner', 'SUV', 'Hong Kong', 'Hong Kong', 7, 4, 'Automatic', 'Diesel', 9350, 4, 'Air conditioning, Bluetooth, Third row, Roof rails', 'SUV car for Hong Kong, with free cancellation up to a day before pick-up.'),
+    ('car-hong-kong-toyota-hiace', 'Toyota Hiace', 'Van', 'Hong Kong', 'Hong Kong', 12, 6, 'Manual', 'Diesel', 11500, 3, 'Air conditioning, Large luggage space, Rear air vents', 'Van car for Hong Kong, with free cancellation up to a day before pick-up.'),
+    ('car-tokyo-toyota-wigo', 'Toyota Wigo', 'Economy', 'Tokyo', 'Japan', 4, 1, 'Manual', 'Petrol', 3300, 6, 'Air conditioning, Bluetooth, Fuel efficient', 'Economy car for Tokyo, with free cancellation up to a day before pick-up.'),
+    ('car-tokyo-toyota-vios', 'Toyota Vios', 'Compact', 'Tokyo', 'Japan', 5, 2, 'Automatic', 'Petrol', 4600, 6, 'Air conditioning, Bluetooth, Cruise control', 'Compact car for Tokyo, with free cancellation up to a day before pick-up.'),
+    ('car-tokyo-toyota-fortuner', 'Toyota Fortuner', 'SUV', 'Tokyo', 'Japan', 7, 4, 'Automatic', 'Diesel', 8600, 4, 'Air conditioning, Bluetooth, Third row, Roof rails', 'SUV car for Tokyo, with free cancellation up to a day before pick-up.'),
+    ('car-tokyo-toyota-hiace', 'Toyota Hiace', 'Van', 'Tokyo', 'Japan', 12, 6, 'Manual', 'Diesel', 10550, 3, 'Air conditioning, Large luggage space, Rear air vents', 'Van car for Tokyo, with free cancellation up to a day before pick-up.'),
+    ('car-kuala-lumpur-toyota-wigo', 'Toyota Wigo', 'Economy', 'Kuala Lumpur', 'Malaysia', 4, 1, 'Manual', 'Petrol', 1400, 6, 'Air conditioning, Bluetooth, Fuel efficient', 'Economy car for Kuala Lumpur, with free cancellation up to a day before pick-up.'),
+    ('car-kuala-lumpur-toyota-vios', 'Toyota Vios', 'Compact', 'Kuala Lumpur', 'Malaysia', 5, 2, 'Automatic', 'Petrol', 2000, 6, 'Air conditioning, Bluetooth, Cruise control', 'Compact car for Kuala Lumpur, with free cancellation up to a day before pick-up.'),
+    ('car-kuala-lumpur-toyota-fortuner', 'Toyota Fortuner', 'SUV', 'Kuala Lumpur', 'Malaysia', 7, 4, 'Automatic', 'Diesel', 3700, 4, 'Air conditioning, Bluetooth, Third row, Roof rails', 'SUV car for Kuala Lumpur, with free cancellation up to a day before pick-up.'),
+    ('car-kuala-lumpur-toyota-hiace', 'Toyota Hiace', 'Van', 'Kuala Lumpur', 'Malaysia', 12, 6, 'Manual', 'Diesel', 4550, 3, 'Air conditioning, Large luggage space, Rear air vents', 'Van car for Kuala Lumpur, with free cancellation up to a day before pick-up.'),
+    ('car-bangkok-toyota-wigo', 'Toyota Wigo', 'Economy', 'Bangkok', 'Thailand', 4, 1, 'Manual', 'Petrol', 1350, 6, 'Air conditioning, Bluetooth, Fuel efficient', 'Economy car for Bangkok, with free cancellation up to a day before pick-up.'),
+    ('car-bangkok-toyota-vios', 'Toyota Vios', 'Compact', 'Bangkok', 'Thailand', 5, 2, 'Automatic', 'Petrol', 1900, 6, 'Air conditioning, Bluetooth, Cruise control', 'Compact car for Bangkok, with free cancellation up to a day before pick-up.'),
+    ('car-bangkok-toyota-fortuner', 'Toyota Fortuner', 'SUV', 'Bangkok', 'Thailand', 7, 4, 'Automatic', 'Diesel', 3500, 4, 'Air conditioning, Bluetooth, Third row, Roof rails', 'SUV car for Bangkok, with free cancellation up to a day before pick-up.'),
+    ('car-bangkok-toyota-hiace', 'Toyota Hiace', 'Van', 'Bangkok', 'Thailand', 12, 6, 'Manual', 'Diesel', 4300, 3, 'Air conditioning, Large luggage space, Rear air vents', 'Van car for Bangkok, with free cancellation up to a day before pick-up.')
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO tour (code, name, city, country, category, description, highlights, duration_hours, price_per_person, daily_capacity, languages, meeting_point) VALUES
+    ('tour-manila-intramuros-walking-tour', 'Intramuros walking tour', 'Manila', 'Philippines', 'Culture', 'Walk the walled city with a local guide and hear how Manila grew around it.', 'Fort Santiago, San Agustin Church, Casa Manila', 3, 1200, 20, 'English, Filipino', 'Fort Santiago gate'),
+    ('tour-manila-taal-volcano-day-trip', 'Taal Volcano day trip', 'Manila', 'Philippines', 'Adventure', 'Boat across Taal lake and hike to the crater rim with lunch on the ridge.', 'Tagaytay ridge, Taal lake boat, Crater viewpoint', 10, 3800, 14, 'English', 'Hotel pick-up'),
+    ('tour-manila-manila-bay-sunset-cruise', 'Manila Bay sunset cruise', 'Manila', 'Philippines', 'Water', 'Cruise the bay at golden hour with a drink in hand.', 'Sunset views, Skyline from the water, Welcome drink', 2.5, 2100, 40, 'English, Filipino', 'CCP Harbor Square'),
+    ('tour-cebu-kawasan-falls-canyoneering', 'Kawasan Falls canyoneering', 'Cebu', 'Philippines', 'Adventure', 'Jump, swim and slide down the canyon to the turquoise falls.', 'Canyon jumps, Kawasan falls, Lunch', 9, 3300, 16, 'English, Cebuano', 'Moalboal meeting point'),
+    ('tour-cebu-cebu-heritage-and-food-trip', 'Cebu heritage and food trip', 'Cebu', 'Philippines', 'Food', 'Taste lechon and puso while visiting the island''s oldest landmarks.', 'Basilica del Santo Nino, Lechon tasting, Old town', 4, 1600, 12, 'English, Cebuano', 'Magellan''s Cross'),
+    ('tour-cebu-mactan-island-hopping', 'Mactan island hopping', 'Cebu', 'Philippines', 'Water', 'Two islands, a sandbar and good snorkelling before a grilled lunch.', 'Snorkelling, Sandbar, Grilled lunch', 6, 2700, 24, 'English', 'Mactan marina'),
+    ('tour-davao-philippine-eagle-center-and-mt-apo-foothills', 'Philippine Eagle Center and Mt. Apo foothills', 'Davao', 'Philippines', 'Nature', 'See the Philippine eagle up close and walk a forest trail.', 'Eagle Center, Forest trail, Local lunch', 7, 2400, 14, 'English, Filipino', 'Hotel pick-up'),
+    ('tour-davao-samal-island-hopping', 'Samal island hopping', 'Davao', 'Philippines', 'Water', 'Island hopping with a falls stop and a beach lunch.', 'Hagimit falls, Snorkelling, Beach lunch', 8, 3100, 20, 'English', 'Sasa wharf'),
+    ('tour-davao-davao-durian-and-chocolate-trail', 'Davao durian and chocolate trail', 'Davao', 'Philippines', 'Food', 'Taste durian, pomelo and Davao''s famous chocolate.', 'Durian tasting, Chocolate farm, Fruit market', 4, 1500, 12, 'English, Filipino', 'Roxas Avenue'),
+    ('tour-singapore-gardens-by-the-bay-evening-walk', 'Gardens by the Bay evening walk', 'Singapore', 'Singapore', 'Nature', 'Stroll the gardens as the Supertrees light up.', 'Supertree Grove, Light show, Skyway', 3, 2100, 20, 'English', 'Flower Dome entrance'),
+    ('tour-singapore-hawker-centre-food-crawl', 'Hawker centre food crawl', 'Singapore', 'Singapore', 'Food', 'Four hawker stalls and the dishes worth queuing for.', 'Chicken rice, Satay, Kaya toast', 3.5, 2600, 10, 'English', 'Maxwell Food Centre'),
+    ('tour-singapore-night-safari', 'Night Safari', 'Singapore', 'Singapore', 'Nature', 'Meet nocturnal animals on a tram ride and walking trails.', 'Tram ride, Walking trails, Creatures of the night', 4, 3300, 30, 'English', 'Mandai entrance'),
+    ('tour-hong-kong-victoria-peak-and-peak-tram', 'Victoria Peak and Peak Tram', 'Hong Kong', 'Hong Kong', 'Culture', 'Ride the historic tram to the best view of the harbour.', 'Peak Tram, Sky Terrace, Harbour views', 3, 2400, 20, 'English', 'Central station exit J2'),
+    ('tour-hong-kong-dim-sum-and-sham-shui-po-food-walk', 'Dim sum and Sham Shui Po food walk', 'Hong Kong', 'Hong Kong', 'Food', 'Eat your way through one of Hong Kong''s best food districts.', 'Dim sum, Wonton noodles, Egg waffles', 3.5, 2800, 10, 'English, Cantonese', 'Sham Shui Po MTR exit A2'),
+    ('tour-hong-kong-lantau-island-and-big-buddha', 'Lantau Island and Big Buddha', 'Hong Kong', 'Hong Kong', 'Culture', 'Cable car, a 34-metre Buddha and the stilt houses of Tai O.', 'Ngong Ping cable car, Big Buddha, Tai O village', 7, 3200, 25, 'English', 'Tung Chung station'),
+    ('tour-tokyo-asakusa-and-ueno-walking-tour', 'Asakusa and Ueno walking tour', 'Tokyo', 'Japan', 'Culture', 'Temples, snacks and old Tokyo on foot.', 'Senso-ji, Nakamise street, Ameyoko market', 3.5, 2900, 14, 'English, Japanese', 'Kaminarimon gate'),
+    ('tour-tokyo-tsukiji-outer-market-food-tour', 'Tsukiji outer market food tour', 'Tokyo', 'Japan', 'Food', 'Taste your way through the market with a guide who knows the stalls.', 'Tamagoyaki, Fresh seafood, Matcha stop', 3, 3600, 8, 'English', 'Tsukijishijo station'),
+    ('tour-tokyo-mt-fuji-and-hakone-day-trip', 'Mt. Fuji and Hakone day trip', 'Tokyo', 'Japan', 'Adventure', 'Cruise Lake Ashi and ride the ropeway with views of Mt. Fuji.', 'Lake Ashi cruise, Hakone ropeway, Fuji views', 11, 7800, 20, 'English', 'Shinjuku station'),
+    ('tour-kuala-lumpur-batu-caves-and-city-highlights', 'Batu Caves and city highlights', 'Kuala Lumpur', 'Malaysia', 'Culture', 'Climb the 272 steps and see the city''s landmarks.', 'Batu Caves, Petronas photo stop, Chinatown', 5, 1700, 20, 'English, Malay', 'KL Sentral'),
+    ('tour-kuala-lumpur-street-food-night-tour', 'Street food night tour', 'Kuala Lumpur', 'Malaysia', 'Food', 'Late-night eating along Jalan Alor and beyond.', 'Satay, Char kway teow, Cendol', 3.5, 1900, 10, 'English', 'Jalan Alor entrance'),
+    ('tour-kuala-lumpur-kl-tower-sky-tour', 'KL Tower sky tour', 'Kuala Lumpur', 'Malaysia', 'Culture', 'Go up the tower for the whole skyline and step onto the glass box.', 'Sky deck, Sky box glass floor, City views', 2, 1300, 30, 'English, Malay', 'KL Tower lobby'),
+    ('tour-bangkok-grand-palace-and-temples', 'Grand Palace and temples', 'Bangkok', 'Thailand', 'Culture', 'Three of Bangkok''s most important temples with a guide.', 'Grand Palace, Wat Pho, Wat Arun', 5, 2200, 18, 'English, Thai', 'Tha Chang pier'),
+    ('tour-bangkok-floating-market-and-maeklong-railway', 'Floating market and Maeklong railway', 'Bangkok', 'Thailand', 'Culture', 'A boat through the floating market and a train through a market stall row.', 'Damnoen Saduak, Maeklong market, Longtail boat', 8, 2400, 20, 'English', 'Hotel pick-up'),
+    ('tour-bangkok-bangkok-street-food-by-tuk-tuk', 'Bangkok street food by tuk-tuk', 'Bangkok', 'Thailand', 'Food', 'Ride a tuk-tuk between five of the city''s best street food stops.', 'Pad thai, Mango sticky rice, Tuk-tuk ride', 3.5, 2900, 8, 'English', 'Phrom Phong station')
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO app_meta (key, value) VALUES ('schema_version', '2')
+ON CONFLICT (key) DO UPDATE
+    SET value = CASE WHEN app_meta.value ~ '^[0-9]+$' AND app_meta.value::int >= EXCLUDED.value::int
+                     THEN app_meta.value ELSE EXCLUDED.value END;
+
+-- END SEED
+
+-- ── Keep Supabase's public REST API out of these tables ─────────────────────────────────
 -- The Flask backend connects as the postgres role and is not affected.
+
 ALTER TABLE "user" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE flight ENABLE ROW LEVEL SECURITY;
 ALTER TABLE hotel ENABLE ROW LEVEL SECURITY;
 ALTER TABLE booking ENABLE ROW LEVEL SECURITY;
 ALTER TABLE amadeus_cache ENABLE ROW LEVEL SECURITY;
+ALTER TABLE car ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tour ENABLE ROW LEVEL SECURITY;
+ALTER TABLE addon ENABLE ROW LEVEL SECURITY;
+ALTER TABLE promo_code ENABLE ROW LEVEL SECURITY;
+ALTER TABLE inventory_day ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_passenger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_extra ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_seat ENABLE ROW LEVEL SECURITY;
+ALTER TABLE boarding_pass ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payment ENABLE ROW LEVEL SECURITY;
+ALTER TABLE loyalty_entry ENABLE ROW LEVEL SECURITY;
+ALTER TABLE saved_search ENABLE ROW LEVEL SECURITY;
+ALTER TABLE price_alert ENABLE ROW LEVEL SECURITY;
+ALTER TABLE review ENABLE ROW LEVEL SECURITY;
+ALTER TABLE email_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_meta ENABLE ROW LEVEL SECURITY;
+
+COMMIT;
+
+-- To make an account an administrator (after it has signed up), run:
+--   UPDATE "user" SET role = 'admin' WHERE email = 'you@example.com';
+
+SELECT 'Pasaje schema ready' AS status,
+       (SELECT value FROM app_meta WHERE key = 'schema_version') AS schema_version,
+       (SELECT count(*) FROM booking) AS bookings_kept;

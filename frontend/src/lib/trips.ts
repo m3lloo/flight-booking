@@ -1,4 +1,7 @@
-/** Booking references a signed-in user has kept, stored per account in this browser. */
+/**
+ * Bookings used to be kept in this browser. The server now links them to the account, so this
+ * file only reads the old store once, so that Account can claim what is in it, and then clears it.
+ */
 export interface SavedTrip {
   reference: string;
   email: string;
@@ -16,20 +19,10 @@ export function loadTrips(userId: number): SavedTrip[] {
   }
 }
 
-export function saveTrip(userId: number, trip: SavedTrip): void {
+export function clearTrips(userId: number): void {
   try {
-    const ref = trip.reference.toUpperCase();
-    const rest = loadTrips(userId).filter((t) => t.reference.toUpperCase() !== ref);
-    localStorage.setItem(key(userId), JSON.stringify([{ reference: ref, email: trip.email.toLowerCase() }, ...rest].slice(0, 50)));
+    localStorage.removeItem(key(userId));
   } catch {
-    /* storage can be unavailable; the booking still exists and can be looked up */
-  }
-}
-
-export function removeTrip(userId: number, reference: string): void {
-  try {
-    localStorage.setItem(key(userId), JSON.stringify(loadTrips(userId).filter((t) => t.reference.toUpperCase() !== reference.toUpperCase())));
-  } catch {
-    /* ignore */
+    /* nothing to clear if storage is unavailable */
   }
 }

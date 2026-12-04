@@ -1,8 +1,30 @@
 const peso = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 0 });
 
+/** The amount in its own currency, never converted. Use `useMoney()` to display in the chosen currency. */
 export function money(amount: number, currency = "PHP"): string {
   if (currency === "PHP") return `₱${peso.format(amount)}`;
   return new Intl.NumberFormat("en-PH", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
+}
+
+/** Display-only rates per 1 PHP, used until the API's rates arrive. */
+export const FALLBACK_RATES: Record<string, number> = {
+  PHP: 1, USD: 0.0172, SGD: 0.0228, HKD: 0.134, JPY: 2.62, KRW: 24.2, THB: 0.6, MYR: 0.08, EUR: 0.0158, AUD: 0.0265,
+};
+
+/** Converts `amount` from `source` into `target` using rates per 1 PHP, then formats it. */
+export function formatMoney(amount: number, target: string, rates: Record<string, number>, source = "PHP"): string {
+  if (target === source) return money(amount, source);
+  const from = rates[source] ?? 1;
+  const to = rates[target] ?? 1;
+  const converted = (amount / from) * to;
+  const whole = target === "JPY" || target === "KRW" || Math.abs(converted) >= 1000;
+  return new Intl.NumberFormat("en", {
+    style: "currency",
+    currency: target,
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: whole ? 0 : 2,
+    minimumFractionDigits: whole ? 0 : 2,
+  }).format(converted);
 }
 
 // Offers carry local wall-clock times with no zone; never let the browser shift them.

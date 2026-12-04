@@ -21,8 +21,17 @@ const routes: Route[] = [
 
 const steps = [
   { n: "01", name: "Search", text: "Pick your origin, destination and dates to see what is flying." },
-  { n: "02", name: "Choose", text: "Compare flights or stays by price, airline and amenities." },
+  { n: "02", name: "Choose", text: "Compare by price, airline, rating and amenities, then pick what suits you." },
   { n: "03", name: "Confirm", text: "Add your details and your booking reference appears at once." },
+];
+
+const extras = [
+  { name: "Choose your seat", text: "Pick a window or an aisle, or extra legroom, on every flight." },
+  { name: "Add meals and bags", text: "Add a hot meal or checked baggage for each traveller, before you pay." },
+  { name: "Airport transfers", text: "Have a car meet you on arrival and take you back when you leave." },
+  { name: "A car or a tour", text: "Pick up a car at your destination, or book a day out with a local guide." },
+  { name: "5% off the pair", text: "Book a flight and a stay together and the discount is applied for you." },
+  { name: "Points on every booking", text: "Earn points on flights, stays, cars and tours, and spend them on your next trip." },
 ];
 
 const promises = [
@@ -40,8 +49,8 @@ export default function Home() {
       <section className="hero">
         <div className="container hero-grid">
           <div className="hero-copy">
-            <SplitReveal>Flights and stays, set down plainly.</SplitReveal>
-            <p className="lead">Search flights and hotels across Asia, then book in one sitting.</p>
+            <SplitReveal>Flights, stays, cars and days out, set down plainly.</SplitReveal>
+            <p className="lead">Search flights, stays, cars and things to do across Asia, then book the whole trip in one sitting.</p>
             <SearchPanel className="hero-search" />
           </div>
           <figure className="print">
@@ -95,6 +104,24 @@ export default function Home() {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="extras-h">
+        <div className="container steps-grid">
+          <Reveal>
+            <h2 id="extras-h">Everything for the trip</h2>
+          </Reveal>
+          <ul className="ruled promises rs-extras">
+            {extras.map((x, i) => (
+              <li key={x.name}>
+                <Reveal delay={i * 0.05} className="promise">
+                  <h3>{x.name}</h3>
+                  <p>{x.text}</p>
+                </Reveal>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
